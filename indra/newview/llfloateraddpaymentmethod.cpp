@@ -56,14 +56,20 @@ void LLFloaterAddPaymentMethod::onOpen(const LLSD& key)
 
 void LLFloaterAddPaymentMethod::onContinueBtn()
 {
-    closeFloater();
+    const std::string continue_url = getString("continue_url");
+    LLHandle<LLFloaterAddPaymentMethod> handle = getDerivedHandle<LLFloaterAddPaymentMethod>();
     LLNotificationsUtil::add("AddPaymentMethod", LLSD(), LLSD(),
-        [this](const LLSD&notif, const LLSD&resp)
+        [continue_url, handle](const LLSD& notif, const LLSD& resp)
     {
         S32 opt = LLNotificationsUtil::getSelectedOption(notif, resp);
         if (opt == 0)
         {
-            LLWeb::loadURL(this->getString("continue_url"));
+            LLWeb::loadURL(continue_url);
+            LLFloaterAddPaymentMethod* floater = handle.get();
+            if (floater && !floater->isDead())
+            {
+                floater->closeFloater();
+            }
         }
     });
 }
