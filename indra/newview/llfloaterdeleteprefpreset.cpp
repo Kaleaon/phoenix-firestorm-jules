@@ -30,6 +30,7 @@
 
 #include "llbutton.h"
 #include "llcombobox.h"
+#include "llfloatercamera.h"
 #include "llfloaterpreference.h"
 #include "llnotificationsutil.h"
 #include "llpresetsmanager.h"
@@ -84,6 +85,7 @@ void LLFloaterDeletePrefPreset::onBtnDelete()
 {
     LLComboBox* combo = getChild<LLComboBox>("preset_combo");
     std::string name = combo->getSimple();
+    const bool is_active_camera_preset = (mSubdirectory == PRESETS_CAMERA) && (gSavedSettings.getString("PresetCameraActive") == name);
 
     if (!LLPresetsManager::getInstance()->deletePreset(mSubdirectory, name))
     {
@@ -91,12 +93,9 @@ void LLFloaterDeletePrefPreset::onBtnDelete()
         args["NAME"] = name;
         LLNotificationsUtil::add("PresetNotDeleted", args);
     }
-    else if (mSubdirectory == PRESETS_CAMERA)
+    else if (is_active_camera_preset)
     {
-        if (gSavedSettings.getString("PresetCameraActive") == name)
-        {
-            gSavedSettings.setString("PresetCameraActive", "");
-        }
+        LLFloaterCamera::switchToPreset(PRESETS_REAR_VIEW);
     }
 
     closeFloater();
