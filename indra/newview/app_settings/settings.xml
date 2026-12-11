@@ -7211,6 +7211,18 @@
     <string>2</string>
   </map>
 
+  <key>LoginMaxRetries</key>
+  <map>
+    <key>Comment</key>
+    <string>Maximum number of automatic retries for login XMLRPC requests on network errors (clamped between 0 and 5)</string>
+    <key>Persist</key>
+    <integer>1</integer>
+    <key>Type</key>
+    <string>S32</string>
+    <key>Value</key>
+    <integer>3</integer>
+  </map>
+
   <key>LoginSRVTimeout</key>
   <map>
     <key>Comment</key>

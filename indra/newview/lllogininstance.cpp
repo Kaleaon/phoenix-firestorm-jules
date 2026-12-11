@@ -60,7 +60,8 @@
 #include <boost/regex.hpp>
 #include <sstream>
 
-const S32 LOGIN_MAX_RETRIES = 0; // Viewer should not autmatically retry login
+const S32 LOGIN_MAX_RETRIES_MIN = 0;
+const S32 LOGIN_MAX_RETRIES_MAX = 5;
 const F32 LOGIN_SRV_TIMEOUT_MIN = 10.f;
 const F32 LOGIN_SRV_TIMEOUT_MAX = 120.f;
 const F32 LOGIN_DNS_TIMEOUT_FACTOR = 0.9f; // make DNS wait shorter then retry time
@@ -276,7 +277,7 @@ void LLLoginInstance::constructAuthParams(LLPointer<LLCredential> user_credentia
             {
                 mfa_hash = data_map[user_id].asString();
             }
-            // <FS:Beq> add some debug output for mfa_hash            
+            // <FS:Beq> add some debug output for mfa_hash
             if (mfa_hash.empty())
             {
                 LL_DEBUGS("MFA") << "MFA hash from secuire store is empty" << LL_ENDL;
@@ -304,8 +305,9 @@ void LLLoginInstance::constructAuthParams(LLPointer<LLCredential> user_credentia
     // Specify desired timeout/retry options
     LLSD http_params;
     F32 srv_timeout = llclamp(gSavedSettings.getF32("LoginSRVTimeout"), LOGIN_SRV_TIMEOUT_MIN, LOGIN_SRV_TIMEOUT_MAX);
+    S32 max_retries = llclamp(gSavedSettings.getS32("LoginMaxRetries"), LOGIN_MAX_RETRIES_MIN, LOGIN_MAX_RETRIES_MAX);
     http_params["timeout"] = srv_timeout;
-    http_params["retries"] = LOGIN_MAX_RETRIES;
+    http_params["retries"] = max_retries;
     http_params["DNSCacheTimeout"] = srv_timeout * LOGIN_DNS_TIMEOUT_FACTOR; //Default: indefinite
 
     mRequestData.clear();
@@ -674,16 +676,16 @@ void LLLoginInstance::saveMFAHash(LLSD const& response)
         // <FS:Beq> add some debug output for mfa_hash
         LL_DEBUGS("MFA") << "In saveMFAHash, removing mfa_hash from protected map"
                          << LL_ENDL;
-        
+
         // User does not want to save mfa_hash, remove it from the protected map
         gSecAPIHandler->removeFromProtectedMap("mfa_hash", grid, user_id);
     }
-    
+
     // TODO(brad) - related to SL-17223 consider building a better interface that sync's automatically
     // <FS:Beq> add some debug output for mfa_hash
     LL_DEBUGS("MFA") << "In saveMFAHash, syncing protected map"
                      << LL_ENDL;
-    
+
     gSecAPIHandler->syncProtectedMap();
 }
 
