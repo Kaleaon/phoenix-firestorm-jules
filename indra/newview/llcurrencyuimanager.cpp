@@ -63,6 +63,7 @@ public:
     bool            mHidden;
 
     bool            mError;
+    bool            mErrorFromQuote;
     std::string     mErrorMessage;
     std::string     mErrorURI;
 
@@ -134,6 +135,7 @@ LLCurrencyUIManager::Impl::Impl(LLPanel& dialog)
     : mPanel(dialog),
     mHidden(false),
     mError(false),
+    mErrorFromQuote(false),
     mUserCurrencyBuy(2000), // note, this is a default, real value set in llfloaterbuycurrency.cpp
     mUserEnteredCurrencyBuy(false),
     mSupportsInternationalBilling(false),
@@ -379,6 +381,7 @@ void LLCurrencyUIManager::Impl::setError(
     const std::string& message, const std::string& uri)
 {
     mError = true;
+    mErrorFromQuote = (mTransactionType == TransactionCurrency);
     mErrorMessage = message;
     mErrorURI = uri;
 }
@@ -386,6 +389,7 @@ void LLCurrencyUIManager::Impl::setError(
 void LLCurrencyUIManager::Impl::clearError()
 {
     mError = false;
+    mErrorFromQuote = false;
     mErrorMessage.clear();
     mErrorURI.clear();
 }
@@ -621,6 +625,11 @@ void LLCurrencyUIManager::clearError()
 bool LLCurrencyUIManager::hasError()
 {
     return impl.mError;
+}
+
+bool LLCurrencyUIManager::errorFromQuote() const
+{
+    return impl.mErrorFromQuote;
 }
 
 std::string LLCurrencyUIManager::errorMessage()

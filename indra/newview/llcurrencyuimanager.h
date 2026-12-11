@@ -83,6 +83,7 @@ public:
     void clearError();
 
     bool hasError();
+    bool errorFromQuote() const;
     std::string errorMessage();
     std::string errorURI();
         // error information for the user, the URI may be blank
