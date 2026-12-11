@@ -716,6 +716,17 @@ public:
     virtual void buildContextMenu(LLMenuGL& menu, U32 flags);
 };
 
+class LLGLTFBridge : public LLItemBridge
+{
+public:
+    LLGLTFBridge(LLInventoryPanel* inventory,
+                 LLFolderView* root,
+                 const LLUUID& uuid) :
+        LLItemBridge(inventory, root, uuid) {}
+    void openItem() override;
+    void buildContextMenu(LLMenuGL& menu, U32 flags) override;
+};
+
 //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 // Class LLInvFVBridgeAction
 //
