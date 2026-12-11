@@ -1177,6 +1177,13 @@ void LLViewerTextureList::updateImageDecodePriority(LLViewerFetchedTexture* imag
                     //on_screen |= face->mInFrustum;
                     // Get the already calculated face's virtual size, instead of re-calculating it
                     vsize = face->getVirtualSize();
+
+                    // Incorporate glTF KHR_texture_transform scale factors for PBR texture channels
+                    // while leaving legacy LLTextureEntry scaling (already baked into mTexExtents) untouched.
+                    if (i >= LLRender::BASECOLOR_MAP && i <= LLRender::EMISSIVE_MAP)
+                    {
+                        vsize /= face->getGLTFTextureScaleAreaFactor(i, texture_scale_min(), texture_scale_max());
+                    }
                     
                     current_on_screen = face->mInFrustum; // Create a new var to store the current on screen status                    
                     on_screen_count += current_on_screen; // Count the number of on sceen faces instead of using brach

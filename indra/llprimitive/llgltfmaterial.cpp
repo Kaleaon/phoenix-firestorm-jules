@@ -125,6 +125,30 @@ void LLGLTFMaterial::getPackedTight(TextureTransform::PackTight& packed, U32 tex
     }
 }
 
+const LLVector2& LLGLTFMaterial::getTextureScale(U32 texture_info) const
+{
+    if (texture_info < GLTF_TEXTURE_INFO_COUNT)
+    {
+        return mTextureTransform[texture_info].mScale;
+    }
+    return sDefault.mTextureTransform[0].mScale;
+}
+
+F32 LLGLTFMaterial::getTextureScaleAreaFactor(U32 texture_info, F32 min_area_factor, F32 max_area_factor) const
+{
+    const F32 min_factor = llmax(min_area_factor, F_ALMOST_ZERO);
+    const F32 max_factor = llmax(max_area_factor, min_factor);
+    const LLVector2& scale = getTextureScale(texture_info);
+    const F32 sx = fabsf(scale.mV[VX]);
+    const F32 sy = fabsf(scale.mV[VY]);
+    if (!std::isfinite(sx) || !std::isfinite(sy))
+    {
+        return llclamp(1.f, min_factor, max_factor);
+    }
+    const F32 min_scale = llmin(sx, sy);
+    return llclamp(min_scale * min_scale, min_factor, max_factor);
+}
+
 bool LLGLTFMaterial::TextureTransform::operator==(const TextureTransform& other) const
 {
     return mOffset == other.mOffset && mScale == other.mScale && mRotation == other.mRotation;
