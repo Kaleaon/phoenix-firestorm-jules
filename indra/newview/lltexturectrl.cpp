@@ -1280,29 +1280,81 @@ void LLFloaterTexturePicker::onBtnUpload(void* userdata)
         return;
     }
 
-    /* currently only allows uploading one by one, picks the first item from the selection list.  (not the vector!)
-       in the future, it might be a good idea to check the vector size and if more than one units is selected - opt for multi-image upload. */
-
-    LLSD data = self->mLocalScrollCtrl->getFirstSelected()->getValue();
-    LLUUID tracking_id = data["id"];
-    S32 asset_type = data["type"].asInteger();
-
-    if (LLAssetType::AT_MATERIAL == asset_type)
+    if (selected_items.size() == 1)
     {
-        std::string filename;
-        S32 index;
-        LLLocalGLTFMaterialMgr::getInstance()->getFilenameAndIndex(tracking_id, filename, index);
-        if (!filename.empty())
+        LLSD data = self->mLocalScrollCtrl->getFirstSelected()->getValue();
+        LLUUID tracking_id = data["id"];
+        S32 asset_type = data["type"].asInteger();
+
+        if (LLAssetType::AT_MATERIAL == asset_type)
         {
-            LLMaterialEditor::loadMaterialFromFile(filename, index);
+            std::string filename;
+            S32 index;
+            LLLocalGLTFMaterialMgr::getInstance()->getFilenameAndIndex(tracking_id, filename, index);
+            if (!filename.empty())
+            {
+                LLMaterialEditor::loadMaterialFromFile(filename, index);
+            }
+        }
+        else
+        {
+            std::string filename = LLLocalBitmapMgr::getInstance()->getFilename(tracking_id);
+            if (!filename.empty())
+            {
+                LLFloaterReg::showInstance("upload_image", LLSD(filename));
+            }
         }
     }
     else
     {
-        std::string filename = LLLocalBitmapMgr::getInstance()->getFilename(tracking_id);
-        if (!filename.empty())
+        std::vector<std::string> filenames;
+        bool has_images = false;
+        bool has_materials = false;
+
+        for (LLScrollListItem* list_item : selected_items)
         {
-            LLFloaterReg::showInstance("upload_image", LLSD(filename));
+            if (!list_item)
+            {
+                continue;
+            }
+
+            LLSD data = list_item->getValue();
+            LLUUID tracking_id = data["id"];
+            S32 asset_type = data["type"].asInteger();
+            std::string filename;
+
+            if (LLAssetType::AT_MATERIAL == asset_type)
+            {
+                S32 index = 0;
+                LLLocalGLTFMaterialMgr::getInstance()->getFilenameAndIndex(tracking_id, filename, index);
+                if (!filename.empty())
+                {
+                    has_materials = true;
+                }
+            }
+            else
+            {
+                filename = LLLocalBitmapMgr::getInstance()->getFilename(tracking_id);
+                if (!filename.empty())
+                {
+                    has_images = true;
+                }
+            }
+
+            if (!filename.empty() && std::find(filenames.begin(), filenames.end(), filename) == filenames.end())
+            {
+                filenames.push_back(filename);
+            }
+        }
+
+        if (!filenames.empty())
+        {
+            LLFilePicker::ELoadFilter filter_type = LLFilePicker::FFLOAD_IMAGE;
+            if (has_materials)
+            {
+                filter_type = has_images ? LLFilePicker::FFLOAD_ALL : LLFilePicker::FFLOAD_MATERIAL;
+            }
+            upload_bulk(filenames, filter_type, true, LLUUID::null);
         }
     }
 }
@@ -1315,8 +1367,7 @@ void LLFloaterTexturePicker::onLocalScrollCommit(LLUICtrl* ctrl, void* userdata)
     bool has_selection = !selected_items.empty();
 
     self->getChild<LLButton>("l_rem_btn")->setEnabled(has_selection);
-    self->getChild<LLButton>("l_upl_btn")->setEnabled(has_selection && (selected_items.size() < 2));
-    /* since multiple-localbitmap upload is not implemented, upl button gets disabled if more than one is selected. */
+    self->getChild<LLButton>("l_upl_btn")->setEnabled(has_selection);
 
     if (has_selection)
     {
