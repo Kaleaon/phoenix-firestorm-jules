@@ -143,15 +143,18 @@ void LLCameraPresetFlatItem::setValue(const LLSD& value)
 
 void LLCameraPresetFlatItem::onDeleteBtnClick()
 {
-    if (!LLPresetsManager::getInstance()->deletePreset(PRESETS_CAMERA, mPresetName))
+    const std::string preset_name = mPresetName;
+    const bool is_active = (gSavedSettings.getString("PresetCameraActive") == preset_name);
+
+    if (!LLPresetsManager::getInstance()->deletePreset(PRESETS_CAMERA, preset_name))
     {
         LLSD args;
-        args["NAME"] = mPresetName;
+        args["NAME"] = preset_name;
         LLNotificationsUtil::add("PresetNotDeleted", args);
     }
-    else if (gSavedSettings.getString("PresetCameraActive") == mPresetName)
+    else if (is_active)
     {
-        gSavedSettings.setString("PresetCameraActive", "");
+        LLFloaterCamera::switchToPreset(PRESETS_REAR_VIEW);
     }
 }
 
