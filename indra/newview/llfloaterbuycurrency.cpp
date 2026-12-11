@@ -187,17 +187,10 @@ bool LLFloaterBuyCurrencyUI::canClose()
 void LLFloaterBuyCurrencyUI::updateUI()
 {
     bool hasError = mManager.hasError();
-    mManager.updateUI(!hasError && !mManager.buying());
-
-    // hide most widgets - we'll turn them on as needed next
-    getChildView("info_buying")->setVisible(false);
-    getChildView("info_need_more")->setVisible(false);
-    getChildView("purchase_warning_repurchase")->setVisible(false);
-    getChildView("purchase_warning_notenough")->setVisible(false);
-    getChildView("contacting")->setVisible(false);
-
+    bool quoteFailed = false;
     if (hasError)
     {
+        quoteFailed = mManager.errorFromQuote();
         // display an error from the server
         LLSD args;
         args["TITLE"] = getString("info_cannot_buy");
@@ -214,57 +207,67 @@ void LLFloaterBuyCurrencyUI::updateUI()
 // </FS:Beq>
         LLNotificationsUtil::add("CouldNotBuyCurrency", args);
         mManager.clearError();
-        closeFloater();
+        if (!quoteFailed && mManager.getAmount() > 0)
+        {
+            mManager.setAmount(mManager.getAmount());
+        }
+    }
+
+    mManager.updateUI(!mManager.buying());
+
+    // hide most widgets - we'll turn them on as needed next
+    getChildView("info_buying")->setVisible(false);
+    getChildView("info_need_more")->setVisible(false);
+    getChildView("purchase_warning_repurchase")->setVisible(false);
+    getChildView("purchase_warning_notenough")->setVisible(false);
+    getChildView("contacting")->setVisible(false);
+
+    // display the main Buy L$ interface
+    getChildView("normal_background")->setVisible(true);
+
+    if (mHasTarget)
+    {
+        getChildView("info_need_more")->setVisible(true);
     }
     else
     {
-        // display the main Buy L$ interface
-        getChildView("normal_background")->setVisible(true);
+        getChildView("info_buying")->setVisible(true);
+    }
 
+    if (mManager.buying())
+    {
+        getChildView("contacting")->setVisible( true);
+    }
+    else
+    {
         if (mHasTarget)
         {
-            getChildView("info_need_more")->setVisible(true);
-        }
-        else
-        {
-            getChildView("info_buying")->setVisible(true);
-        }
-
-        if (mManager.buying())
-        {
-            getChildView("contacting")->setVisible( true);
-        }
-        else
-        {
-            if (mHasTarget)
-            {
-                getChild<LLUICtrl>("target_price")->setTextArg("[AMT]", llformat("%d", mTargetPrice));
-                getChild<LLUICtrl>("required_amount")->setTextArg("[AMT]", llformat("%d", mRequiredAmount));
-            }
-        }
-
-        S32 balance = gStatusBar->getBalance();
-        getChildView("balance_label")->setVisible(true);
-        getChildView("balance_amount")->setVisible(true);
-        getChild<LLUICtrl>("balance_amount")->setTextArg("[AMT]", llformat("%d", balance));
-
-        S32 buying = mManager.getAmount();
-        getChildView("buying_label")->setVisible(true);
-        getChildView("buying_amount")->setVisible(true);
-        getChild<LLUICtrl>("buying_amount")->setTextArg("[AMT]", llformat("%d", buying));
-
-        S32 total = balance + buying;
-        getChildView("total_label")->setVisible(true);
-        getChildView("total_amount")->setVisible(true);
-        getChild<LLUICtrl>("total_amount")->setTextArg("[AMT]", llformat("%d", total));
-
-        if (mHasTarget)
-        {
-            getChildView("purchase_warning_repurchase")->setVisible( !getChildView("currency_links")->getVisible());
+            getChild<LLUICtrl>("target_price")->setTextArg("[AMT]", llformat("%d", mTargetPrice));
+            getChild<LLUICtrl>("required_amount")->setTextArg("[AMT]", llformat("%d", mRequiredAmount));
         }
     }
 
-    getChildView("getting_data")->setVisible( !mManager.canBuy() && !hasError && !getChildView("currency_est")->getVisible());
+    S32 balance = gStatusBar->getBalance();
+    getChildView("balance_label")->setVisible(true);
+    getChildView("balance_amount")->setVisible(true);
+    getChild<LLUICtrl>("balance_amount")->setTextArg("[AMT]", llformat("%d", balance));
+
+    S32 buying = mManager.getAmount();
+    getChildView("buying_label")->setVisible(true);
+    getChildView("buying_amount")->setVisible(true);
+    getChild<LLUICtrl>("buying_amount")->setTextArg("[AMT]", llformat("%d", buying));
+
+    S32 total = balance + buying;
+    getChildView("total_label")->setVisible(true);
+    getChildView("total_amount")->setVisible(true);
+    getChild<LLUICtrl>("total_amount")->setTextArg("[AMT]", llformat("%d", total));
+
+    if (mHasTarget)
+    {
+        getChildView("purchase_warning_repurchase")->setVisible( !getChildView("currency_links")->getVisible());
+    }
+
+    getChildView("getting_data")->setVisible( !mManager.canBuy() && !quoteFailed && !getChildView("currency_est")->getVisible());
 }
 
 void LLFloaterBuyCurrencyUI::collapsePanels(bool collapse)
