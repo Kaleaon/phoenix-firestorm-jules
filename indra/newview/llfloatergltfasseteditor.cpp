@@ -399,7 +399,12 @@ void LLFloaterGLTFAssetEditor::onFolderSelectionChanged(const std::deque<LLFolde
     }
 
     LLFolderViewItem* item = items.front();
-    LLGLTFFolderItem* vmi = static_cast<LLGLTFFolderItem*>(item->getViewModelItem());
+    LLGLTFFolderItem* vmi = item ? static_cast<LLGLTFFolderItem*>(item->getViewModelItem()) : nullptr;
+    if (!vmi)
+    {
+        setTransformsEnabled(false);
+        return;
+    }
 
     switch (vmi->getType())
     {
@@ -419,11 +424,13 @@ void LLFloaterGLTFAssetEditor::onFolderSelectionChanged(const std::deque<LLFolde
     case LLGLTFFolderItem::TYPE_MESH:
     case LLGLTFFolderItem::TYPE_SKIN:
         {
-            if (item->getParent()) // should be a node
+            if (LLFolderViewFolder* parent = item->getParentFolder()) // should be a node
             {
-                LLFolderViewFolder* parent = item->getParentFolder();
                 LLGLTFFolderItem* parent_vmi = static_cast<LLGLTFFolderItem*>(parent->getViewModelItem());
-                LLSelectMgr::getInstance()->selectObjectOnly(mObject, SELECT_ALL_TES, parent_vmi->getItemId(), 0);
+                if (parent_vmi)
+                {
+                    LLSelectMgr::getInstance()->selectObjectOnly(mObject, SELECT_ALL_TES, parent_vmi->getItemId(), 0);
+                }
             }
 
             setTransformsEnabled(false);
@@ -455,9 +462,15 @@ void LLFloaterGLTFAssetEditor::setTransformsEnabled(bool val)
 
 void LLFloaterGLTFAssetEditor::loadNodeTransforms(S32 node_id)
 {
-    if (node_id < 0 || node_id >= mAsset->mNodes.size())
+    if (!mAsset)
     {
-        LL_ERRS() << "Node id out of range: " << node_id << LL_ENDL;
+        LL_WARNS() << "GLTF asset not loaded" << LL_ENDL;
+        return;
+    }
+
+    if (node_id < 0 || static_cast<size_t>(node_id) >= mAsset->mNodes.size())
+    {
+        LL_WARNS() << "Node id out of range: " << node_id << LL_ENDL;
         return;
     }
 
@@ -488,14 +501,20 @@ void LLFloaterGLTFAssetEditor::onCommitTransform()
 {
     if (!mFolderRoot)
     {
-        LL_ERRS() << "Folder root not initialized" << LL_ENDL;
+        LL_WARNS() << "Folder root not initialized" << LL_ENDL;
+        return;
+    }
+
+    if (!mAsset)
+    {
+        LL_WARNS() << "GLTF asset not loaded" << LL_ENDL;
         return;
     }
 
     LLFolderViewItem* item = mFolderRoot->getCurSelectedItem();
     if (!item)
     {
-        LL_ERRS() << "Nothing selected" << LL_ENDL;
+        LL_WARNS() << "Nothing selected" << LL_ENDL;
         return;
     }
 
@@ -503,10 +522,16 @@ void LLFloaterGLTFAssetEditor::onCommitTransform()
 
     if (!vmi || vmi->getType() != LLGLTFFolderItem::TYPE_NODE)
     {
-        LL_ERRS() << "Only nodes implemented" << LL_ENDL;
+        LL_WARNS() << "Ignoring transform commit for non-node selection" << LL_ENDL;
         return;
     }
+
     S32 node_id = vmi->getItemId();
+    if (node_id < 0 || static_cast<size_t>(node_id) >= mAsset->mNodes.size())
+    {
+        LL_WARNS() << "Node id out of range: " << node_id << LL_ENDL;
+        return;
+    }
     LL::GLTF::Node& node = mAsset->mNodes[node_id];
 
     LL::GLTF::vec3 tr(mCtrlPosX->get(), mCtrlPosY->get(), mCtrlPosZ->get());
