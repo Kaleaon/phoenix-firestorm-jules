@@ -6730,6 +6730,17 @@ You must replace those layers before deleting them.
          yestext="OK"/>
     </notification>
 
+    <notification
+     icon="alertmodal.tga"
+     name="ThumbnailTaskInventoryNotSupported"
+     type="alertmodal">
+        <unique/>
+        Updating thumbnails for object inventory items is not supported.
+        <usetemplate
+         name="okbutton"
+         yestext="OK"/>
+    </notification>
+
   <notification
      icon="alertmodal.tga"
      name="ConfirmUnlink"

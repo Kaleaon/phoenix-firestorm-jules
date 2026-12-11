@@ -39,8 +39,14 @@ class LLUICtrl;
 class LLViewerInventoryItem;
 class LLViewerFetchedTexture;
 
+namespace tut
+{
+    struct change_item_thumbnail_data;
+}
+
 class LLFloaterChangeItemThumbnail : public LLFloater, public LLInventoryObserver, public LLVOInventoryListener
 {
+    friend struct tut::change_item_thumbnail_data;
 public:
     LLFloaterChangeItemThumbnail(const LLSD& key);
     ~LLFloaterChangeItemThumbnail();
@@ -132,6 +138,9 @@ private:
     LLThumbnailCtrl *mThumbnailCtrl;
     LLTextBox *mToolTipTextBox;
     LLTextBox *mMultipleTextBox;
+    LLButton *mUploadLocalBtn;
+    LLButton *mUploadSnapshotBtn;
+    LLButton *mUseTextureBtn;
     LLButton *mCopyToClipboardBtn;
     LLButton *mPasteFromClipboardBtn;
     LLButton *mRemoveImageBtn;

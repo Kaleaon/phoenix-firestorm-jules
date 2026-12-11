@@ -106,6 +106,17 @@ LLFloaterChangeItemThumbnail::LLFloaterChangeItemThumbnail(const LLSD& key)
     , mObserverInitialized(false)
     , mMultipleThumbnails(false)
     , mTooltipState(TOOLTIP_NONE)
+    , mItemTypeIcon(nullptr)
+    , mItemNameText(nullptr)
+    , mThumbnailCtrl(nullptr)
+    , mToolTipTextBox(nullptr)
+    , mMultipleTextBox(nullptr)
+    , mUploadLocalBtn(nullptr)
+    , mUploadSnapshotBtn(nullptr)
+    , mUseTextureBtn(nullptr)
+    , mCopyToClipboardBtn(nullptr)
+    , mPasteFromClipboardBtn(nullptr)
+    , mRemoveImageBtn(nullptr)
 {
 }
 
@@ -127,20 +138,20 @@ bool LLFloaterChangeItemThumbnail::postBuild()
     mToolTipTextBox->setValue(tooltip_text);
     mMultipleTextBox->setVisible(false);
 
-    LLButton *upload_local = getChild<LLButton>("upload_local");
-    upload_local->setClickedCallback(onUploadLocal, (void*)this);
-    upload_local->setMouseEnterCallback(boost::bind(&LLFloaterChangeItemThumbnail::onButtonMouseEnter, this, _1, _2, TOOLTIP_UPLOAD_LOCAL));
-    upload_local->setMouseLeaveCallback(boost::bind(&LLFloaterChangeItemThumbnail::onButtonMouseLeave, this, _1, _2, TOOLTIP_UPLOAD_LOCAL));
+    mUploadLocalBtn = getChild<LLButton>("upload_local");
+    mUploadLocalBtn->setClickedCallback(onUploadLocal, (void*)this);
+    mUploadLocalBtn->setMouseEnterCallback(boost::bind(&LLFloaterChangeItemThumbnail::onButtonMouseEnter, this, _1, _2, TOOLTIP_UPLOAD_LOCAL));
+    mUploadLocalBtn->setMouseLeaveCallback(boost::bind(&LLFloaterChangeItemThumbnail::onButtonMouseLeave, this, _1, _2, TOOLTIP_UPLOAD_LOCAL));
 
-    LLButton *upload_snapshot = getChild<LLButton>("upload_snapshot");
-    upload_snapshot->setClickedCallback(onUploadSnapshot, (void*)this);
-    upload_snapshot->setMouseEnterCallback(boost::bind(&LLFloaterChangeItemThumbnail::onButtonMouseEnter, this, _1, _2, TOOLTIP_UPLOAD_SNAPSHOT));
-    upload_snapshot->setMouseLeaveCallback(boost::bind(&LLFloaterChangeItemThumbnail::onButtonMouseLeave, this, _1, _2, TOOLTIP_UPLOAD_SNAPSHOT));
+    mUploadSnapshotBtn = getChild<LLButton>("upload_snapshot");
+    mUploadSnapshotBtn->setClickedCallback(onUploadSnapshot, (void*)this);
+    mUploadSnapshotBtn->setMouseEnterCallback(boost::bind(&LLFloaterChangeItemThumbnail::onButtonMouseEnter, this, _1, _2, TOOLTIP_UPLOAD_SNAPSHOT));
+    mUploadSnapshotBtn->setMouseLeaveCallback(boost::bind(&LLFloaterChangeItemThumbnail::onButtonMouseLeave, this, _1, _2, TOOLTIP_UPLOAD_SNAPSHOT));
 
-    LLButton *use_texture = getChild<LLButton>("use_texture");
-    use_texture->setClickedCallback(onUseTexture, (void*)this);
-    use_texture->setMouseEnterCallback(boost::bind(&LLFloaterChangeItemThumbnail::onButtonMouseEnter, this, _1, _2, TOOLTIP_USE_TEXTURE));
-    use_texture->setMouseLeaveCallback(boost::bind(&LLFloaterChangeItemThumbnail::onButtonMouseLeave, this, _1, _2, TOOLTIP_USE_TEXTURE));
+    mUseTextureBtn = getChild<LLButton>("use_texture");
+    mUseTextureBtn->setClickedCallback(onUseTexture, (void*)this);
+    mUseTextureBtn->setMouseEnterCallback(boost::bind(&LLFloaterChangeItemThumbnail::onButtonMouseEnter, this, _1, _2, TOOLTIP_USE_TEXTURE));
+    mUseTextureBtn->setMouseLeaveCallback(boost::bind(&LLFloaterChangeItemThumbnail::onButtonMouseLeave, this, _1, _2, TOOLTIP_USE_TEXTURE));
 
     mCopyToClipboardBtn = getChild<LLButton>("copy_to_clipboard");
     mCopyToClipboardBtn->setClickedCallback(onCopyToClipboard, (void*)this);
@@ -168,6 +179,7 @@ void LLFloaterChangeItemThumbnail::onOpen(const LLSD& key)
     }
 
     mItemList.clear();
+    mTaskId.setNull();
     mMultipleThumbnails = false;
     if (key.isArray())
     {
@@ -216,12 +228,12 @@ void LLFloaterChangeItemThumbnail::onOpen(const LLSD& key)
 
 void LLFloaterChangeItemThumbnail::onFocusReceived()
 {
-    mPasteFromClipboardBtn->setEnabled(LLClipboard::instance().hasContents());
+    mPasteFromClipboardBtn->setEnabled(mTaskId.isNull() && LLClipboard::instance().hasContents());
 }
 
 void LLFloaterChangeItemThumbnail::onMouseEnter(S32 x, S32 y, MASK mask)
 {
-    mPasteFromClipboardBtn->setEnabled(LLClipboard::instance().hasContents());
+    mPasteFromClipboardBtn->setEnabled(mTaskId.isNull() && LLClipboard::instance().hasContents());
 }
 
 bool LLFloaterChangeItemThumbnail::handleDragAndDrop(
@@ -234,6 +246,12 @@ bool LLFloaterChangeItemThumbnail::handleDragAndDrop(
     EAcceptance *accept,
     std::string& tooltip_msg)
 {
+    if (mTaskId.notNull())
+    {
+        *accept = ACCEPT_NO;
+        return true;
+    }
+
     if (cargo_type == DAD_TEXTURE)
     {
         LLInventoryItem *item = (LLInventoryItem *)cargo_data;
@@ -471,8 +489,16 @@ void LLFloaterChangeItemThumbnail::refreshFromObject(LLInventoryObject* obj)
 
     mThumbnailCtrl->setValue(thumbnail_id);
 
+    const bool can_edit = mTaskId.isNull();
+    mUploadLocalBtn->setEnabled(can_edit);
+    mUploadSnapshotBtn->setEnabled(can_edit);
+    mUseTextureBtn->setEnabled(can_edit);
     mCopyToClipboardBtn->setEnabled(thumbnail_id.notNull() && !mMultipleThumbnails);
-    mPasteFromClipboardBtn->setEnabled(LLClipboard::instance().hasContents());
+    mPasteFromClipboardBtn->setEnabled(can_edit && LLClipboard::instance().hasContents());
+    if (!can_edit)
+    {
+        mRemoveImageBtn->setEnabled(false);
+    }
 
     // todo: some elements might not support setting thumbnails
     // since they already have them
@@ -570,13 +596,17 @@ void LLFloaterChangeItemThumbnail::onCopyToClipboard(void *userdata)
     {
         LLClipboard::instance().reset();
         LLClipboard::instance().addToClipboard(obj->getThumbnailUUID(), LLAssetType::AT_NONE);
-        self->mPasteFromClipboardBtn->setEnabled(true);
+        self->mPasteFromClipboardBtn->setEnabled(self->mTaskId.isNull());
     }
 }
 
 void LLFloaterChangeItemThumbnail::onPasteFromClipboard(void *userdata)
 {
     LLFloaterChangeItemThumbnail *self = (LLFloaterChangeItemThumbnail*)userdata;
+    if (self->mTaskId.notNull())
+    {
+        return;
+    }
     std::vector<LLUUID> objects;
     LLClipboard::instance().pasteFromClipboard(objects);
     if (objects.size() > 0)
@@ -1034,15 +1064,16 @@ void LLFloaterChangeItemThumbnail::onUploadComplete(const LLUUID& asset_id,
 
 void LLFloaterChangeItemThumbnail::setThumbnailId(const LLUUID &new_thumbnail_id)
 {
-    LLInventoryObject* obj = getInventoryObject();
-    if (!obj)
+    if (mTaskId.notNull())
     {
+        LL_WARNS() << "Task inventory thumbnails not supported" << LL_ENDL;
+        LLNotificationsUtil::add("ThumbnailTaskInventoryNotSupported");
         return;
     }
 
-    if (mTaskId.notNull())
+    LLInventoryObject* obj = getInventoryObject();
+    if (!obj)
     {
-        LL_ERRS() << "Not implemented yet" << LL_ENDL;
         return;
     }
 
