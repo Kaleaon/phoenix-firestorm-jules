@@ -80,6 +80,14 @@ void LLGLTFMaterial::setFromTexture(const tinygltf::Model& model, const T& textu
             transform.mScale = vec2FromJson(transform_object, GLTF_FILE_EXTENSION_TRANSFORM_SCALE, getDefaultTextureScale());
             transform.mRotation = floatFromJson(transform_object, GLTF_FILE_EXTENSION_TRANSFORM_ROTATION, getDefaultTextureRotation());
         }
+        else
+        {
+            transform = TextureTransform();
+        }
+    }
+    else
+    {
+        transform = TextureTransform();
     }
 }
 

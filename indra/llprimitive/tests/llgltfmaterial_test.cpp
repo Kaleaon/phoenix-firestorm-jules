@@ -484,4 +484,71 @@ namespace tut
         ensure_equals("Material getPackedTight scale X", matPackedTight[0], 2.0f);
         ensure_equals("Material getPackedTight offset X", matPackedTight[3], 0.5f);
     }
+
+    // Test LLGLTFMaterial::getTextureScale and getTextureScaleAreaFactor
+    template<> template<>
+    void llgltfmaterial_object_t::test<14>()
+    {
+        constexpr F32 min_area = 0.0095f;
+        constexpr F32 max_area = 25.0f;
+
+        // Default material has identity scale (1.0, 1.0) on all channels
+        LLGLTFMaterial material;
+        for (U32 i = 0; i < LLGLTFMaterial::GLTF_TEXTURE_INFO_COUNT; ++i)
+        {
+            const LLVector2& scale = material.getTextureScale(i);
+            ensure_equals("Default scale X", scale.mV[VX], 1.0f);
+            ensure_equals("Default scale Y", scale.mV[VY], 1.0f);
+            ensure_equals("Default scale area factor", material.getTextureScaleAreaFactor(i, min_area, max_area), 1.0f);
+        }
+
+        // Out-of-range channel falls back to identity scale (1.0, 1.0)
+        const LLVector2& fallback_scale = material.getTextureScale(LLGLTFMaterial::GLTF_TEXTURE_INFO_COUNT);
+        ensure_equals("Fallback scale X", fallback_scale.mV[VX], 1.0f);
+        ensure_equals("Fallback scale Y", fallback_scale.mV[VY], 1.0f);
+        ensure_equals("Fallback scale area factor", material.getTextureScaleAreaFactor(LLGLTFMaterial::GLTF_TEXTURE_INFO_COUNT, min_area, max_area), 1.0f);
+
+        // Zoomed-in UV atlas scale (0.25, 0.25) -> area factor 0.0625
+        material.mTextureTransform[LLGLTFMaterial::GLTF_TEXTURE_INFO_BASE_COLOR].mScale.set(0.25f, 0.25f);
+        ensure_equals("Zoomed-in atlas area factor",
+            material.getTextureScaleAreaFactor(LLGLTFMaterial::GLTF_TEXTURE_INFO_BASE_COLOR, min_area, max_area),
+            0.0625f);
+
+        // Tiled fabric scale (4.0, 4.0) -> area factor 16.0
+        material.mTextureTransform[LLGLTFMaterial::GLTF_TEXTURE_INFO_NORMAL].mScale.set(4.0f, 4.0f);
+        ensure_equals("Tiled fabric area factor",
+            material.getTextureScaleAreaFactor(LLGLTFMaterial::GLTF_TEXTURE_INFO_NORMAL, min_area, max_area),
+            16.0f);
+
+        // Non-uniform and negative (mirrored) scale (-0.5, 4.0) -> uses min(|-0.5|, |4.0|)^2 = 0.25
+        material.mTextureTransform[LLGLTFMaterial::GLTF_TEXTURE_INFO_METALLIC_ROUGHNESS].mScale.set(-0.5f, 4.0f);
+        ensure_equals("Non-uniform mirrored area factor",
+            material.getTextureScaleAreaFactor(LLGLTFMaterial::GLTF_TEXTURE_INFO_METALLIC_ROUGHNESS, min_area, max_area),
+            0.25f);
+
+        // Extreme small / zero scale clamped to min_area
+        material.mTextureTransform[LLGLTFMaterial::GLTF_TEXTURE_INFO_EMISSIVE].mScale.set(0.0f, 0.0f);
+        ensure_equals("Zero scale clamped to min_area",
+            material.getTextureScaleAreaFactor(LLGLTFMaterial::GLTF_TEXTURE_INFO_EMISSIVE, min_area, max_area),
+            min_area);
+
+        // Extreme large scale clamped to max_area
+        material.mTextureTransform[LLGLTFMaterial::GLTF_TEXTURE_INFO_EMISSIVE].mScale.set(100.0f, 100.0f);
+        ensure_equals("Large scale clamped to max_area",
+            material.getTextureScaleAreaFactor(LLGLTFMaterial::GLTF_TEXTURE_INFO_EMISSIVE, min_area, max_area),
+            max_area);
+
+        // Deserializing a material without KHR_texture_transform resets transforms to identity (1.0, 1.0)
+        const LLGLTFMaterial default_mat;
+        std::string warn_msg;
+        std::string error_msg;
+        bool parsed = material.fromJSON(default_mat.asJSON(), warn_msg, error_msg);
+        ensure("Parsed default material JSON", parsed);
+        for (U32 i = 0; i < LLGLTFMaterial::GLTF_TEXTURE_INFO_COUNT; ++i)
+        {
+            const LLVector2& scale = material.getTextureScale(i);
+            ensure_equals("Reset scale X after JSON load without transform", scale.mV[VX], 1.0f);
+            ensure_equals("Reset scale Y after JSON load without transform", scale.mV[VY], 1.0f);
+        }
+    }
 }

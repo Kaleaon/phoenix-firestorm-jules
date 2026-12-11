@@ -207,6 +207,12 @@ public:
     void getPacked(TextureTransform::Pack& packed, U32 texture_info = 0) const;
     void getPackedTight(TextureTransform::PackTight& packed, U32 texture_info = 0) const;
 
+    // Get texture scale for specified texture info, falling back to identity scale (1.0, 1.0)
+    const LLVector2& getTextureScale(U32 texture_info) const;
+
+    // Compute clamped area scale factor min(|scale.x|, |scale.y|)^2 for virtual size calculations
+    F32 getTextureScaleAreaFactor(U32 texture_info, F32 min_area_factor, F32 max_area_factor) const;
+
     // For local materials, they have to keep track of where
     // they are assigned to for full updates
     virtual void addTextureEntry(LLTextureEntry* te) {};

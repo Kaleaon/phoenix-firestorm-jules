@@ -218,6 +218,7 @@ public:
     void        setDrawInfo(LLDrawInfo* draw_info);
 
     F32         getTextureVirtualSize() ;
+    F32         getGLTFTextureScaleAreaFactor(U32 channel, F32 min_area_factor, F32 max_area_factor) const;
     void        resetVirtualSize();
 
     void        setHasMedia(bool has_media)  { mHasMedia = has_media ;}

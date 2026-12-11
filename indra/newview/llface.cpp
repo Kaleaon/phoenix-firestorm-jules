@@ -2233,8 +2233,11 @@ bool LLFace::getGeometryVolume(const LLVolume& volume,
     {
         mTexExtents[0].set(0,0);
         mTexExtents[1].set(1,1);
-        xform(mTexExtents[0], cos_ang, sin_ang, os, ot, ms, mt);
-        xform(mTexExtents[1], cos_ang, sin_ang, os, ot, ms, mt);
+        if (!gltf_mat || rebuild_for_gltf)
+        {
+            xform(mTexExtents[0], cos_ang, sin_ang, os, ot, ms, mt);
+            xform(mTexExtents[1], cos_ang, sin_ang, os, ot, ms, mt);
+        }
 
         F32 es = vf.mTexCoordExtents[1].mV[0] - vf.mTexCoordExtents[0].mV[0] ;
         F32 et = vf.mTexCoordExtents[1].mV[1] - vf.mTexCoordExtents[0].mV[1] ;
@@ -2341,6 +2344,47 @@ F32 LLFace::getTextureVirtualSize()
     setVirtualSize(face_area) ;
 
     return face_area;
+}
+
+F32 LLFace::getGLTFTextureScaleAreaFactor(U32 channel, F32 min_area_factor, F32 max_area_factor) const
+{
+    if (channel < LLRender::BASECOLOR_MAP || channel > LLRender::EMISSIVE_MAP)
+    {
+        return 1.f;
+    }
+
+    if (mVObjp.isNull() || mTEOffset < 0 || mTEOffset >= mVObjp->getNumTEs())
+    {
+        return 1.f;
+    }
+
+    const LLTextureEntry* te = mVObjp->getTE(mTEOffset);
+    const LLGLTFMaterial* gltf_mat = te ? te->getGLTFRenderMaterial() : nullptr;
+    if (!gltf_mat)
+    {
+        return 1.f;
+    }
+
+    LLGLTFMaterial::TextureInfo gltf_info_index;
+    switch (channel)
+    {
+    case LLRender::BASECOLOR_MAP:
+        gltf_info_index = LLGLTFMaterial::GLTF_TEXTURE_INFO_BASE_COLOR;
+        break;
+    case LLRender::METALLIC_ROUGHNESS_MAP:
+        gltf_info_index = LLGLTFMaterial::GLTF_TEXTURE_INFO_METALLIC_ROUGHNESS;
+        break;
+    case LLRender::GLTF_NORMAL_MAP:
+        gltf_info_index = LLGLTFMaterial::GLTF_TEXTURE_INFO_NORMAL;
+        break;
+    case LLRender::EMISSIVE_MAP:
+        gltf_info_index = LLGLTFMaterial::GLTF_TEXTURE_INFO_EMISSIVE;
+        break;
+    default:
+        return 1.f;
+    }
+
+    return gltf_mat->getTextureScaleAreaFactor(gltf_info_index, min_area_factor, max_area_factor);
 }
 
 bool LLFace::calcPixelArea(F32& cos_angle_to_view_dir, F32& radius)
