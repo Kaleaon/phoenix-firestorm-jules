@@ -1676,6 +1676,7 @@ set(viewer_HEADER_FILES
     llvoiceclient.h
     llvoicevisualizer.h
     llvoicevivox.h
+    llvoicevivoxrecovery.h
     llvoicewebrtc.h
     llvoinventorylistener.h
     llvopartgroup.h
