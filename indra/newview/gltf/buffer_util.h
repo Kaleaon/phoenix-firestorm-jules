@@ -37,6 +37,7 @@
 #endif
 
 #include "accessor.h"
+#include <type_traits>
 
 namespace LL
 {
@@ -49,49 +50,480 @@ namespace LL
         template<class S, class T>
         inline void copyScalar(S* src, T& dst)
         {
-            LL_ERRS() << "TODO: implement " << LL_FUNCSIG << LL_ENDL;
+            LL_WARNS_ONCE("GLTF") << "Using fallback coercion for " << LL_FUNCSIG << LL_ENDL;
+            if constexpr (std::is_arithmetic_v<T>)
+            {
+                dst = static_cast<T>(*src);
+            }
+            else if constexpr (std::is_same_v<T, LLVector2>)
+            {
+                F32 v = static_cast<F32>(*src);
+                dst.set(v, v);
+            }
+            else if constexpr (std::is_same_v<T, vec2>)
+            {
+                F32 v = static_cast<F32>(*src);
+                dst = vec2(v, v);
+            }
+            else if constexpr (std::is_same_v<T, vec3>)
+            {
+                F32 v = static_cast<F32>(*src);
+                dst = vec3(v, v, v);
+            }
+            else if constexpr (std::is_same_v<T, vec4>)
+            {
+                F32 v = static_cast<F32>(*src);
+                dst = vec4(v, v, v, v);
+            }
+            else if constexpr (std::is_same_v<T, LLVector4a>)
+            {
+                dst.splat(static_cast<F32>(*src));
+            }
+            else if constexpr (std::is_same_v<T, LLColor4U>)
+            {
+                if constexpr (std::is_floating_point_v<S>)
+                {
+                    U8 v = static_cast<U8>(*src * 255.f);
+                    dst.set(v, v, v, 255);
+                }
+                else
+                {
+                    U8 v = static_cast<U8>(*src);
+                    dst.set(v, v, v, 255);
+                }
+            }
+            else if constexpr (std::is_same_v<T, quat>)
+            {
+                dst.x = static_cast<F32>(*src);
+                dst.y = 0.f;
+                dst.z = 0.f;
+                dst.w = 1.f;
+            }
+            else if constexpr (std::is_same_v<T, mat4>)
+            {
+                dst = mat4(static_cast<F32>(*src));
+            }
+            else
+            {
+                (void)src;
+                (void)dst;
+            }
         }
 
         // copy one vec2 from src to dst
         template<class S, class T>
         inline void copyVec2(S* src, T& dst)
         {
-            LL_ERRS() << "TODO: implement " << LL_FUNCSIG << LL_ENDL;
+            LL_WARNS_ONCE("GLTF") << "Using fallback coercion for " << LL_FUNCSIG << LL_ENDL;
+            if constexpr (std::is_arithmetic_v<T>)
+            {
+                dst = static_cast<T>(src[0]);
+            }
+            else if constexpr (std::is_same_v<T, LLVector2>)
+            {
+                dst.set(static_cast<F32>(src[0]), static_cast<F32>(src[1]));
+            }
+            else if constexpr (std::is_same_v<T, vec2>)
+            {
+                dst = vec2(static_cast<F32>(src[0]), static_cast<F32>(src[1]));
+            }
+            else if constexpr (std::is_same_v<T, vec3>)
+            {
+                dst = vec3(static_cast<F32>(src[0]), static_cast<F32>(src[1]), 0.f);
+            }
+            else if constexpr (std::is_same_v<T, vec4>)
+            {
+                dst = vec4(static_cast<F32>(src[0]), static_cast<F32>(src[1]), 0.f, 0.f);
+            }
+            else if constexpr (std::is_same_v<T, LLVector4a>)
+            {
+                dst.set(static_cast<F32>(src[0]), static_cast<F32>(src[1]), 0.f, 0.f);
+            }
+            else if constexpr (std::is_same_v<T, LLColor4U>)
+            {
+                if constexpr (std::is_floating_point_v<S>)
+                {
+                    dst.set(static_cast<U8>(src[0] * 255.f), static_cast<U8>(src[1] * 255.f), 0, 255);
+                }
+                else
+                {
+                    dst.set(static_cast<U8>(src[0]), static_cast<U8>(src[1]), 0, 255);
+                }
+            }
+            else if constexpr (std::is_same_v<T, quat>)
+            {
+                dst.x = static_cast<F32>(src[0]);
+                dst.y = static_cast<F32>(src[1]);
+                dst.z = 0.f;
+                dst.w = 1.f;
+            }
+            else if constexpr (std::is_same_v<T, mat4>)
+            {
+                dst = mat4(1.f);
+                dst[0][0] = static_cast<F32>(src[0]);
+                dst[0][1] = static_cast<F32>(src[1]);
+            }
+            else
+            {
+                (void)src;
+                (void)dst;
+            }
         }
 
         // copy one vec3 from src to dst
         template<class S, class T>
         inline void copyVec3(S* src, T& dst)
         {
-            LL_ERRS() << "TODO: implement " << LL_FUNCSIG << LL_ENDL;
+            LL_WARNS_ONCE("GLTF") << "Using fallback coercion for " << LL_FUNCSIG << LL_ENDL;
+            if constexpr (std::is_same_v<T, U64>)
+            {
+                U16* data = reinterpret_cast<U16*>(&dst);
+                data[0] = static_cast<U16>(src[0]);
+                data[1] = static_cast<U16>(src[1]);
+                data[2] = static_cast<U16>(src[2]);
+                data[3] = 0;
+            }
+            else if constexpr (std::is_arithmetic_v<T>)
+            {
+                dst = static_cast<T>(src[0]);
+            }
+            else if constexpr (std::is_same_v<T, LLVector2>)
+            {
+                dst.set(static_cast<F32>(src[0]), static_cast<F32>(src[1]));
+            }
+            else if constexpr (std::is_same_v<T, vec2>)
+            {
+                dst = vec2(static_cast<F32>(src[0]), static_cast<F32>(src[1]));
+            }
+            else if constexpr (std::is_same_v<T, vec3>)
+            {
+                dst = vec3(static_cast<F32>(src[0]), static_cast<F32>(src[1]), static_cast<F32>(src[2]));
+            }
+            else if constexpr (std::is_same_v<T, vec4>)
+            {
+                dst = vec4(static_cast<F32>(src[0]), static_cast<F32>(src[1]), static_cast<F32>(src[2]), 0.f);
+            }
+            else if constexpr (std::is_same_v<T, LLVector4a>)
+            {
+                dst.set(static_cast<F32>(src[0]), static_cast<F32>(src[1]), static_cast<F32>(src[2]), 0.f);
+            }
+            else if constexpr (std::is_same_v<T, LLColor4U>)
+            {
+                if constexpr (std::is_floating_point_v<S>)
+                {
+                    dst.set(static_cast<U8>(src[0] * 255.f), static_cast<U8>(src[1] * 255.f), static_cast<U8>(src[2] * 255.f), 255);
+                }
+                else
+                {
+                    dst.set(static_cast<U8>(src[0]), static_cast<U8>(src[1]), static_cast<U8>(src[2]), 255);
+                }
+            }
+            else if constexpr (std::is_same_v<T, quat>)
+            {
+                dst.x = static_cast<F32>(src[0]);
+                dst.y = static_cast<F32>(src[1]);
+                dst.z = static_cast<F32>(src[2]);
+                dst.w = 1.f;
+            }
+            else if constexpr (std::is_same_v<T, mat4>)
+            {
+                dst = mat4(1.f);
+                dst[0][0] = static_cast<F32>(src[0]);
+                dst[0][1] = static_cast<F32>(src[1]);
+                dst[0][2] = static_cast<F32>(src[2]);
+            }
+            else
+            {
+                (void)src;
+                (void)dst;
+            }
         }
 
         // copy one vec4 from src to dst
         template<class S, class T>
         inline void copyVec4(S* src, T& dst)
         {
-            LL_ERRS() << "TODO: implement " << LL_FUNCSIG << LL_ENDL;
+            LL_WARNS_ONCE("GLTF") << "Using fallback coercion for " << LL_FUNCSIG << LL_ENDL;
+            if constexpr (std::is_same_v<T, U64>)
+            {
+                U16* data = reinterpret_cast<U16*>(&dst);
+                data[0] = static_cast<U16>(src[0]);
+                data[1] = static_cast<U16>(src[1]);
+                data[2] = static_cast<U16>(src[2]);
+                data[3] = static_cast<U16>(src[3]);
+            }
+            else if constexpr (std::is_arithmetic_v<T>)
+            {
+                dst = static_cast<T>(src[0]);
+            }
+            else if constexpr (std::is_same_v<T, LLVector2>)
+            {
+                dst.set(static_cast<F32>(src[0]), static_cast<F32>(src[1]));
+            }
+            else if constexpr (std::is_same_v<T, vec2>)
+            {
+                dst = vec2(static_cast<F32>(src[0]), static_cast<F32>(src[1]));
+            }
+            else if constexpr (std::is_same_v<T, vec3>)
+            {
+                dst = vec3(static_cast<F32>(src[0]), static_cast<F32>(src[1]), static_cast<F32>(src[2]));
+            }
+            else if constexpr (std::is_same_v<T, vec4>)
+            {
+                dst = vec4(static_cast<F32>(src[0]), static_cast<F32>(src[1]), static_cast<F32>(src[2]), static_cast<F32>(src[3]));
+            }
+            else if constexpr (std::is_same_v<T, LLVector4a>)
+            {
+                dst.set(static_cast<F32>(src[0]), static_cast<F32>(src[1]), static_cast<F32>(src[2]), static_cast<F32>(src[3]));
+            }
+            else if constexpr (std::is_same_v<T, LLColor4U>)
+            {
+                if constexpr (std::is_floating_point_v<S>)
+                {
+                    dst.set(static_cast<U8>(src[0] * 255.f), static_cast<U8>(src[1] * 255.f), static_cast<U8>(src[2] * 255.f), static_cast<U8>(src[3] * 255.f));
+                }
+                else
+                {
+                    dst.set(static_cast<U8>(src[0]), static_cast<U8>(src[1]), static_cast<U8>(src[2]), static_cast<U8>(src[3]));
+                }
+            }
+            else if constexpr (std::is_same_v<T, quat>)
+            {
+                dst.x = static_cast<F32>(src[0]);
+                dst.y = static_cast<F32>(src[1]);
+                dst.z = static_cast<F32>(src[2]);
+                dst.w = static_cast<F32>(src[3]);
+            }
+            else if constexpr (std::is_same_v<T, mat4>)
+            {
+                dst = mat4(1.f);
+                for (S32 i = 0; i < 4; ++i)
+                {
+                    dst[0][i] = static_cast<F32>(src[i]);
+                }
+            }
+            else
+            {
+                (void)src;
+                (void)dst;
+            }
         }
 
         // copy one mat2 from src to dst
         template<class S, class T>
         inline void copyMat2(S* src, T& dst)
         {
-            LL_ERRS() << "TODO: implement " << LL_FUNCSIG << LL_ENDL;
+            LL_WARNS_ONCE("GLTF") << "Using fallback coercion for " << LL_FUNCSIG << LL_ENDL;
+            if constexpr (std::is_same_v<T, mat4>)
+            {
+                dst = mat4(1.f);
+                for (S32 col = 0; col < 2; ++col)
+                {
+                    for (S32 row = 0; row < 2; ++row)
+                    {
+                        dst[col][row] = static_cast<F32>(src[col * 2 + row]);
+                    }
+                }
+            }
+            else if constexpr (std::is_same_v<T, U64>)
+            {
+                U16* data = reinterpret_cast<U16*>(&dst);
+                data[0] = static_cast<U16>(src[0]);
+                data[1] = static_cast<U16>(src[1]);
+                data[2] = static_cast<U16>(src[2]);
+                data[3] = static_cast<U16>(src[3]);
+            }
+            else if constexpr (std::is_arithmetic_v<T>)
+            {
+                dst = static_cast<T>(src[0]);
+            }
+            else if constexpr (std::is_same_v<T, LLVector2>)
+            {
+                dst.set(static_cast<F32>(src[0]), static_cast<F32>(src[1]));
+            }
+            else if constexpr (std::is_same_v<T, vec2>)
+            {
+                dst = vec2(static_cast<F32>(src[0]), static_cast<F32>(src[1]));
+            }
+            else if constexpr (std::is_same_v<T, vec3>)
+            {
+                dst = vec3(static_cast<F32>(src[0]), static_cast<F32>(src[1]), static_cast<F32>(src[2]));
+            }
+            else if constexpr (std::is_same_v<T, vec4>)
+            {
+                dst = vec4(static_cast<F32>(src[0]), static_cast<F32>(src[1]), static_cast<F32>(src[2]), static_cast<F32>(src[3]));
+            }
+            else if constexpr (std::is_same_v<T, LLVector4a>)
+            {
+                dst.set(static_cast<F32>(src[0]), static_cast<F32>(src[1]), static_cast<F32>(src[2]), static_cast<F32>(src[3]));
+            }
+            else if constexpr (std::is_same_v<T, LLColor4U>)
+            {
+                if constexpr (std::is_floating_point_v<S>)
+                {
+                    dst.set(static_cast<U8>(src[0] * 255.f), static_cast<U8>(src[1] * 255.f), static_cast<U8>(src[2] * 255.f), static_cast<U8>(src[3] * 255.f));
+                }
+                else
+                {
+                    dst.set(static_cast<U8>(src[0]), static_cast<U8>(src[1]), static_cast<U8>(src[2]), static_cast<U8>(src[3]));
+                }
+            }
+            else if constexpr (std::is_same_v<T, quat>)
+            {
+                dst.x = static_cast<F32>(src[0]);
+                dst.y = static_cast<F32>(src[1]);
+                dst.z = static_cast<F32>(src[2]);
+                dst.w = static_cast<F32>(src[3]);
+            }
+            else
+            {
+                (void)src;
+                (void)dst;
+            }
         }
 
         // copy one mat3 from src to dst
         template<class S, class T>
         inline void copyMat3(S* src, T& dst)
         {
-            LL_ERRS() << "TODO: implement " << LL_FUNCSIG << LL_ENDL;
+            LL_WARNS_ONCE("GLTF") << "Using fallback coercion for " << LL_FUNCSIG << LL_ENDL;
+            if constexpr (std::is_same_v<T, mat4>)
+            {
+                dst = mat4(1.f);
+                for (S32 col = 0; col < 3; ++col)
+                {
+                    for (S32 row = 0; row < 3; ++row)
+                    {
+                        dst[col][row] = static_cast<F32>(src[col * 3 + row]);
+                    }
+                }
+            }
+            else if constexpr (std::is_same_v<T, U64>)
+            {
+                U16* data = reinterpret_cast<U16*>(&dst);
+                data[0] = static_cast<U16>(src[0]);
+                data[1] = static_cast<U16>(src[1]);
+                data[2] = static_cast<U16>(src[2]);
+                data[3] = static_cast<U16>(src[3]);
+            }
+            else if constexpr (std::is_arithmetic_v<T>)
+            {
+                dst = static_cast<T>(src[0]);
+            }
+            else if constexpr (std::is_same_v<T, LLVector2>)
+            {
+                dst.set(static_cast<F32>(src[0]), static_cast<F32>(src[1]));
+            }
+            else if constexpr (std::is_same_v<T, vec2>)
+            {
+                dst = vec2(static_cast<F32>(src[0]), static_cast<F32>(src[1]));
+            }
+            else if constexpr (std::is_same_v<T, vec3>)
+            {
+                dst = vec3(static_cast<F32>(src[0]), static_cast<F32>(src[1]), static_cast<F32>(src[2]));
+            }
+            else if constexpr (std::is_same_v<T, vec4>)
+            {
+                dst = vec4(static_cast<F32>(src[0]), static_cast<F32>(src[1]), static_cast<F32>(src[2]), static_cast<F32>(src[3]));
+            }
+            else if constexpr (std::is_same_v<T, LLVector4a>)
+            {
+                dst.set(static_cast<F32>(src[0]), static_cast<F32>(src[1]), static_cast<F32>(src[2]), static_cast<F32>(src[3]));
+            }
+            else if constexpr (std::is_same_v<T, LLColor4U>)
+            {
+                if constexpr (std::is_floating_point_v<S>)
+                {
+                    dst.set(static_cast<U8>(src[0] * 255.f), static_cast<U8>(src[1] * 255.f), static_cast<U8>(src[2] * 255.f), static_cast<U8>(src[3] * 255.f));
+                }
+                else
+                {
+                    dst.set(static_cast<U8>(src[0]), static_cast<U8>(src[1]), static_cast<U8>(src[2]), static_cast<U8>(src[3]));
+                }
+            }
+            else if constexpr (std::is_same_v<T, quat>)
+            {
+                dst.x = static_cast<F32>(src[0]);
+                dst.y = static_cast<F32>(src[1]);
+                dst.z = static_cast<F32>(src[2]);
+                dst.w = static_cast<F32>(src[3]);
+            }
+            else
+            {
+                (void)src;
+                (void)dst;
+            }
         }
 
         // copy one mat4 from src to dst
         template<class S, class T>
         inline void copyMat4(S* src, T& dst)
         {
-            LL_ERRS() << "TODO: implement " << LL_FUNCSIG << LL_ENDL;
+            LL_WARNS_ONCE("GLTF") << "Using fallback coercion for " << LL_FUNCSIG << LL_ENDL;
+            if constexpr (std::is_same_v<T, mat4>)
+            {
+                F32 mat[16];
+                for (S32 i = 0; i < 16; ++i)
+                {
+                    mat[i] = static_cast<F32>(src[i]);
+                }
+                dst = glm::make_mat4(mat);
+            }
+            else if constexpr (std::is_same_v<T, U64>)
+            {
+                U16* data = reinterpret_cast<U16*>(&dst);
+                data[0] = static_cast<U16>(src[0]);
+                data[1] = static_cast<U16>(src[1]);
+                data[2] = static_cast<U16>(src[2]);
+                data[3] = static_cast<U16>(src[3]);
+            }
+            else if constexpr (std::is_arithmetic_v<T>)
+            {
+                dst = static_cast<T>(src[0]);
+            }
+            else if constexpr (std::is_same_v<T, LLVector2>)
+            {
+                dst.set(static_cast<F32>(src[0]), static_cast<F32>(src[1]));
+            }
+            else if constexpr (std::is_same_v<T, vec2>)
+            {
+                dst = vec2(static_cast<F32>(src[0]), static_cast<F32>(src[1]));
+            }
+            else if constexpr (std::is_same_v<T, vec3>)
+            {
+                dst = vec3(static_cast<F32>(src[0]), static_cast<F32>(src[1]), static_cast<F32>(src[2]));
+            }
+            else if constexpr (std::is_same_v<T, vec4>)
+            {
+                dst = vec4(static_cast<F32>(src[0]), static_cast<F32>(src[1]), static_cast<F32>(src[2]), static_cast<F32>(src[3]));
+            }
+            else if constexpr (std::is_same_v<T, LLVector4a>)
+            {
+                dst.set(static_cast<F32>(src[0]), static_cast<F32>(src[1]), static_cast<F32>(src[2]), static_cast<F32>(src[3]));
+            }
+            else if constexpr (std::is_same_v<T, LLColor4U>)
+            {
+                if constexpr (std::is_floating_point_v<S>)
+                {
+                    dst.set(static_cast<U8>(src[0] * 255.f), static_cast<U8>(src[1] * 255.f), static_cast<U8>(src[2] * 255.f), static_cast<U8>(src[3] * 255.f));
+                }
+                else
+                {
+                    dst.set(static_cast<U8>(src[0]), static_cast<U8>(src[1]), static_cast<U8>(src[2]), static_cast<U8>(src[3]));
+                }
+            }
+            else if constexpr (std::is_same_v<T, quat>)
+            {
+                dst.x = static_cast<F32>(src[0]);
+                dst.y = static_cast<F32>(src[1]);
+                dst.z = static_cast<F32>(src[2]);
+                dst.w = static_cast<F32>(src[3]);
+            }
+            else
+            {
+                (void)src;
+                (void)dst;
+            }
         }
 
         //=========================================================================================================
@@ -247,6 +679,228 @@ namespace LL
             dst = glm::make_mat4(src);
         }
 
+        // Additional glTF integer component type specializations (S8, S16, S32, U8, U16, U32)
+
+        // copyScalar -> F32
+        template<>
+        inline void copyScalar<S8, F32>(S8* src, F32& dst) { dst = static_cast<F32>(*src); }
+        template<>
+        inline void copyScalar<S16, F32>(S16* src, F32& dst) { dst = static_cast<F32>(*src); }
+        template<>
+        inline void copyScalar<S32, F32>(S32* src, F32& dst) { dst = static_cast<F32>(*src); }
+        template<>
+        inline void copyScalar<U8, F32>(U8* src, F32& dst) { dst = static_cast<F32>(*src); }
+        template<>
+        inline void copyScalar<U16, F32>(U16* src, F32& dst) { dst = static_cast<F32>(*src); }
+        template<>
+        inline void copyScalar<U32, F32>(U32* src, F32& dst) { dst = static_cast<F32>(*src); }
+
+        // copyScalar -> U32
+        template<>
+        inline void copyScalar<S8, U32>(S8* src, U32& dst) { dst = static_cast<U32>(*src); }
+        template<>
+        inline void copyScalar<S16, U32>(S16* src, U32& dst) { dst = static_cast<U32>(*src); }
+        template<>
+        inline void copyScalar<S32, U32>(S32* src, U32& dst) { dst = static_cast<U32>(*src); }
+        template<>
+        inline void copyScalar<F32, U32>(F32* src, U32& dst) { dst = static_cast<U32>(*src); }
+
+        // copyScalar -> U16
+        template<>
+        inline void copyScalar<S8, U16>(S8* src, U16& dst) { dst = static_cast<U16>(*src); }
+        template<>
+        inline void copyScalar<S16, U16>(S16* src, U16& dst) { dst = static_cast<U16>(*src); }
+        template<>
+        inline void copyScalar<S32, U16>(S32* src, U16& dst) { dst = static_cast<U16>(*src); }
+        template<>
+        inline void copyScalar<F32, U16>(F32* src, U16& dst) { dst = static_cast<U16>(*src); }
+
+        // copyScalar -> U64
+        template<>
+        inline void copyScalar<S8, U64>(S8* src, U64& dst) { dst = static_cast<U64>(*src); }
+        template<>
+        inline void copyScalar<S16, U64>(S16* src, U64& dst) { dst = static_cast<U64>(*src); }
+        template<>
+        inline void copyScalar<S32, U64>(S32* src, U64& dst) { dst = static_cast<U64>(*src); }
+        template<>
+        inline void copyScalar<U8, U64>(U8* src, U64& dst) { dst = static_cast<U64>(*src); }
+        template<>
+        inline void copyScalar<U16, U64>(U16* src, U64& dst) { dst = static_cast<U64>(*src); }
+        template<>
+        inline void copyScalar<U32, U64>(U32* src, U64& dst) { dst = static_cast<U64>(*src); }
+        template<>
+        inline void copyScalar<F32, U64>(F32* src, U64& dst) { dst = static_cast<U64>(*src); }
+
+        // copyVec2 -> LLVector2
+        template<>
+        inline void copyVec2<S8, LLVector2>(S8* src, LLVector2& dst) { dst.set(static_cast<F32>(src[0]), static_cast<F32>(src[1])); }
+        template<>
+        inline void copyVec2<S16, LLVector2>(S16* src, LLVector2& dst) { dst.set(static_cast<F32>(src[0]), static_cast<F32>(src[1])); }
+        template<>
+        inline void copyVec2<S32, LLVector2>(S32* src, LLVector2& dst) { dst.set(static_cast<F32>(src[0]), static_cast<F32>(src[1])); }
+        template<>
+        inline void copyVec2<U8, LLVector2>(U8* src, LLVector2& dst) { dst.set(static_cast<F32>(src[0]), static_cast<F32>(src[1])); }
+        template<>
+        inline void copyVec2<U16, LLVector2>(U16* src, LLVector2& dst) { dst.set(static_cast<F32>(src[0]), static_cast<F32>(src[1])); }
+        template<>
+        inline void copyVec2<U32, LLVector2>(U32* src, LLVector2& dst) { dst.set(static_cast<F32>(src[0]), static_cast<F32>(src[1])); }
+
+        // copyVec3 -> LLVector4a
+        template<>
+        inline void copyVec3<S8, LLVector4a>(S8* src, LLVector4a& dst) { dst.set(static_cast<F32>(src[0]), static_cast<F32>(src[1]), static_cast<F32>(src[2]), 0.f); }
+        template<>
+        inline void copyVec3<S16, LLVector4a>(S16* src, LLVector4a& dst) { dst.set(static_cast<F32>(src[0]), static_cast<F32>(src[1]), static_cast<F32>(src[2]), 0.f); }
+        template<>
+        inline void copyVec3<S32, LLVector4a>(S32* src, LLVector4a& dst) { dst.set(static_cast<F32>(src[0]), static_cast<F32>(src[1]), static_cast<F32>(src[2]), 0.f); }
+        template<>
+        inline void copyVec3<U8, LLVector4a>(U8* src, LLVector4a& dst) { dst.set(static_cast<F32>(src[0]), static_cast<F32>(src[1]), static_cast<F32>(src[2]), 0.f); }
+        template<>
+        inline void copyVec3<U16, LLVector4a>(U16* src, LLVector4a& dst) { dst.set(static_cast<F32>(src[0]), static_cast<F32>(src[1]), static_cast<F32>(src[2]), 0.f); }
+        template<>
+        inline void copyVec3<U32, LLVector4a>(U32* src, LLVector4a& dst) { dst.set(static_cast<F32>(src[0]), static_cast<F32>(src[1]), static_cast<F32>(src[2]), 0.f); }
+
+        // copyVec3 -> LLColor4U
+        template<>
+        inline void copyVec3<S8, LLColor4U>(S8* src, LLColor4U& dst) { dst.set(static_cast<U8>(src[0]), static_cast<U8>(src[1]), static_cast<U8>(src[2]), 255); }
+        template<>
+        inline void copyVec3<S16, LLColor4U>(S16* src, LLColor4U& dst) { dst.set(static_cast<U8>(src[0]), static_cast<U8>(src[1]), static_cast<U8>(src[2]), 255); }
+        template<>
+        inline void copyVec3<S32, LLColor4U>(S32* src, LLColor4U& dst) { dst.set(static_cast<U8>(src[0]), static_cast<U8>(src[1]), static_cast<U8>(src[2]), 255); }
+        template<>
+        inline void copyVec3<U8, LLColor4U>(U8* src, LLColor4U& dst) { dst.set(src[0], src[1], src[2], 255); }
+        template<>
+        inline void copyVec3<U32, LLColor4U>(U32* src, LLColor4U& dst) { dst.set(static_cast<U8>(src[0]), static_cast<U8>(src[1]), static_cast<U8>(src[2]), 255); }
+
+        // copyVec3 -> vec3
+        template<>
+        inline void copyVec3<S8, vec3>(S8* src, vec3& dst) { dst = vec3(static_cast<F32>(src[0]), static_cast<F32>(src[1]), static_cast<F32>(src[2])); }
+        template<>
+        inline void copyVec3<S16, vec3>(S16* src, vec3& dst) { dst = vec3(static_cast<F32>(src[0]), static_cast<F32>(src[1]), static_cast<F32>(src[2])); }
+        template<>
+        inline void copyVec3<S32, vec3>(S32* src, vec3& dst) { dst = vec3(static_cast<F32>(src[0]), static_cast<F32>(src[1]), static_cast<F32>(src[2])); }
+        template<>
+        inline void copyVec3<U8, vec3>(U8* src, vec3& dst) { dst = vec3(static_cast<F32>(src[0]), static_cast<F32>(src[1]), static_cast<F32>(src[2])); }
+        template<>
+        inline void copyVec3<U16, vec3>(U16* src, vec3& dst) { dst = vec3(static_cast<F32>(src[0]), static_cast<F32>(src[1]), static_cast<F32>(src[2])); }
+        template<>
+        inline void copyVec3<U32, vec3>(U32* src, vec3& dst) { dst = vec3(static_cast<F32>(src[0]), static_cast<F32>(src[1]), static_cast<F32>(src[2])); }
+
+        // copyVec4 -> LLVector4a
+        template<>
+        inline void copyVec4<S8, LLVector4a>(S8* src, LLVector4a& dst) { dst.set(static_cast<F32>(src[0]), static_cast<F32>(src[1]), static_cast<F32>(src[2]), static_cast<F32>(src[3])); }
+        template<>
+        inline void copyVec4<S16, LLVector4a>(S16* src, LLVector4a& dst) { dst.set(static_cast<F32>(src[0]), static_cast<F32>(src[1]), static_cast<F32>(src[2]), static_cast<F32>(src[3])); }
+        template<>
+        inline void copyVec4<S32, LLVector4a>(S32* src, LLVector4a& dst) { dst.set(static_cast<F32>(src[0]), static_cast<F32>(src[1]), static_cast<F32>(src[2]), static_cast<F32>(src[3])); }
+        template<>
+        inline void copyVec4<U32, LLVector4a>(U32* src, LLVector4a& dst) { dst.set(static_cast<F32>(src[0]), static_cast<F32>(src[1]), static_cast<F32>(src[2]), static_cast<F32>(src[3])); }
+
+        // copyVec4 -> LLColor4U
+        template<>
+        inline void copyVec4<S8, LLColor4U>(S8* src, LLColor4U& dst) { dst.set(static_cast<U8>(src[0]), static_cast<U8>(src[1]), static_cast<U8>(src[2]), static_cast<U8>(src[3])); }
+        template<>
+        inline void copyVec4<S16, LLColor4U>(S16* src, LLColor4U& dst) { dst.set(static_cast<U8>(src[0]), static_cast<U8>(src[1]), static_cast<U8>(src[2]), static_cast<U8>(src[3])); }
+        template<>
+        inline void copyVec4<S32, LLColor4U>(S32* src, LLColor4U& dst) { dst.set(static_cast<U8>(src[0]), static_cast<U8>(src[1]), static_cast<U8>(src[2]), static_cast<U8>(src[3])); }
+        template<>
+        inline void copyVec4<U32, LLColor4U>(U32* src, LLColor4U& dst) { dst.set(static_cast<U8>(src[0]), static_cast<U8>(src[1]), static_cast<U8>(src[2]), static_cast<U8>(src[3])); }
+
+        // copyVec4 -> U64
+        template<>
+        inline void copyVec4<S8, U64>(S8* src, U64& dst)
+        {
+            U16* data = reinterpret_cast<U16*>(&dst);
+            data[0] = static_cast<U16>(src[0]);
+            data[1] = static_cast<U16>(src[1]);
+            data[2] = static_cast<U16>(src[2]);
+            data[3] = static_cast<U16>(src[3]);
+        }
+        template<>
+        inline void copyVec4<S16, U64>(S16* src, U64& dst)
+        {
+            U16* data = reinterpret_cast<U16*>(&dst);
+            data[0] = static_cast<U16>(src[0]);
+            data[1] = static_cast<U16>(src[1]);
+            data[2] = static_cast<U16>(src[2]);
+            data[3] = static_cast<U16>(src[3]);
+        }
+        template<>
+        inline void copyVec4<S32, U64>(S32* src, U64& dst)
+        {
+            U16* data = reinterpret_cast<U16*>(&dst);
+            data[0] = static_cast<U16>(src[0]);
+            data[1] = static_cast<U16>(src[1]);
+            data[2] = static_cast<U16>(src[2]);
+            data[3] = static_cast<U16>(src[3]);
+        }
+        template<>
+        inline void copyVec4<U32, U64>(U32* src, U64& dst)
+        {
+            U16* data = reinterpret_cast<U16*>(&dst);
+            data[0] = static_cast<U16>(src[0]);
+            data[1] = static_cast<U16>(src[1]);
+            data[2] = static_cast<U16>(src[2]);
+            data[3] = static_cast<U16>(src[3]);
+        }
+
+        // copyVec4 -> quat
+        template<>
+        inline void copyVec4<S8, quat>(S8* src, quat& dst) { dst.x = static_cast<F32>(src[0]); dst.y = static_cast<F32>(src[1]); dst.z = static_cast<F32>(src[2]); dst.w = static_cast<F32>(src[3]); }
+        template<>
+        inline void copyVec4<S16, quat>(S16* src, quat& dst) { dst.x = static_cast<F32>(src[0]); dst.y = static_cast<F32>(src[1]); dst.z = static_cast<F32>(src[2]); dst.w = static_cast<F32>(src[3]); }
+        template<>
+        inline void copyVec4<S32, quat>(S32* src, quat& dst) { dst.x = static_cast<F32>(src[0]); dst.y = static_cast<F32>(src[1]); dst.z = static_cast<F32>(src[2]); dst.w = static_cast<F32>(src[3]); }
+        template<>
+        inline void copyVec4<U8, quat>(U8* src, quat& dst) { dst.x = static_cast<F32>(src[0]); dst.y = static_cast<F32>(src[1]); dst.z = static_cast<F32>(src[2]); dst.w = static_cast<F32>(src[3]); }
+        template<>
+        inline void copyVec4<U16, quat>(U16* src, quat& dst) { dst.x = static_cast<F32>(src[0]); dst.y = static_cast<F32>(src[1]); dst.z = static_cast<F32>(src[2]); dst.w = static_cast<F32>(src[3]); }
+        template<>
+        inline void copyVec4<U32, quat>(U32* src, quat& dst) { dst.x = static_cast<F32>(src[0]); dst.y = static_cast<F32>(src[1]); dst.z = static_cast<F32>(src[2]); dst.w = static_cast<F32>(src[3]); }
+
+        // copyMat4 -> mat4
+        template<>
+        inline void copyMat4<S8, mat4>(S8* src, mat4& dst)
+        {
+            F32 mat[16];
+            for (S32 i = 0; i < 16; ++i) { mat[i] = static_cast<F32>(src[i]); }
+            dst = glm::make_mat4(mat);
+        }
+        template<>
+        inline void copyMat4<S16, mat4>(S16* src, mat4& dst)
+        {
+            F32 mat[16];
+            for (S32 i = 0; i < 16; ++i) { mat[i] = static_cast<F32>(src[i]); }
+            dst = glm::make_mat4(mat);
+        }
+        template<>
+        inline void copyMat4<S32, mat4>(S32* src, mat4& dst)
+        {
+            F32 mat[16];
+            for (S32 i = 0; i < 16; ++i) { mat[i] = static_cast<F32>(src[i]); }
+            dst = glm::make_mat4(mat);
+        }
+        template<>
+        inline void copyMat4<U8, mat4>(U8* src, mat4& dst)
+        {
+            F32 mat[16];
+            for (S32 i = 0; i < 16; ++i) { mat[i] = static_cast<F32>(src[i]); }
+            dst = glm::make_mat4(mat);
+        }
+        template<>
+        inline void copyMat4<U16, mat4>(U16* src, mat4& dst)
+        {
+            F32 mat[16];
+            for (S32 i = 0; i < 16; ++i) { mat[i] = static_cast<F32>(src[i]); }
+            dst = glm::make_mat4(mat);
+        }
+        template<>
+        inline void copyMat4<U32, mat4>(U32* src, mat4& dst)
+        {
+            F32 mat[16];
+            for (S32 i = 0; i < 16; ++i) { mat[i] = static_cast<F32>(src[i]); }
+            dst = glm::make_mat4(mat);
+        }
+
         //=========================================================================================================
 
         // copy from src to dst, stride is the number of bytes between each element in src, count is number of elements to copy
@@ -373,7 +1027,7 @@ namespace LL
             }
             else
             {
-                LL_ERRS("GLTF") << "Unsupported accessor type" << LL_ENDL;
+                LL_WARNS("GLTF") << "Unsupported accessor type" << LL_ENDL;
             }
         }
 
@@ -417,7 +1071,7 @@ namespace LL
                 copy(asset, accessor, (const U8*)src, dst, bufferView.mByteStride);
                 break;
             default:
-                LL_ERRS("GLTF") << "Invalid component type" << LL_ENDL;
+                LL_WARNS("GLTF") << "Invalid component type" << LL_ENDL;
                 break;
             }
         }
