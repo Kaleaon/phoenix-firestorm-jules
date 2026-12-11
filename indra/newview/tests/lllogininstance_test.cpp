@@ -42,6 +42,7 @@
 #include "llevents.h"
 #include "llnotificationsutil.h"
 #include "lltrans.h"
+#include "httpoptions.h"
 
 #if defined(LL_WINDOWS)
 #pragma warning(disable: 4355)      // using 'this' in base-class ctor initializer expr
@@ -221,13 +222,28 @@ LLControlGroup gSavedSettings("Global");
 LLControlGroup::LLControlGroup(const std::string& name) :
     LLInstanceTracker<LLControlGroup, std::string>(name){}
 LLControlGroup::~LLControlGroup() {}
+static std::map<std::string, S32> gSavedS32Settings;
 void LLControlGroup::setBOOL(std::string_view name, bool val) {}
 bool LLControlGroup::getBOOL(std::string_view name) { return false; }
 F32 LLControlGroup::getF32(std::string_view name) { return 0.0f; }
+S32 LLControlGroup::getS32(std::string_view name)
+{
+    auto it = gSavedS32Settings.find(std::string(name));
+    return (it != gSavedS32Settings.end()) ? it->second : 0;
+}
+void LLControlGroup::setS32(std::string_view name, S32 val)
+{
+    gSavedS32Settings[std::string(name)] = val;
+}
 U32 LLControlGroup::saveToFile(const std::string& filename, bool nondefault_only) { return 1; }
 void LLControlGroup::setString(std::string_view name, const std::string& val) {}
 std::string LLControlGroup::getString(std::string_view name) { return "test_string"; }
 LLControlVariable* LLControlGroup::declareBOOL(const std::string& name, bool initial_val, const std::string& comment, LLControlVariable::ePersist persist) { return NULL; }
+LLControlVariable* LLControlGroup::declareS32(const std::string& name, S32 initial_val, const std::string& comment, LLControlVariable::ePersist persist)
+{
+    gSavedS32Settings[name] = initial_val;
+    return NULL;
+}
 LLControlVariable* LLControlGroup::declareString(const std::string& name, const std::string &initial_val, const std::string& comment, LLControlVariable::ePersist persist) { return NULL; }
 
 #include "lluicolortable.h"
@@ -368,6 +384,7 @@ namespace tut
             gTOSReplyPump = 0; // clear the callback.
 
 
+            gSavedS32Settings.clear();
             gSavedSettings.declareBOOL("NoInventoryLibrary", false, "", LLControlVariable::PERSIST_NO);
             gSavedSettings.declareBOOL("ConnectAsGod", false, "", LLControlVariable::PERSIST_NO);
             gSavedSettings.declareBOOL("UseDebugMenus", false, "", LLControlVariable::PERSIST_NO);
@@ -375,6 +392,7 @@ namespace tut
             gSavedSettings.declareString("NextLoginLocation", "", "", LLControlVariable::PERSIST_NO);
             gSavedSettings.declareBOOL("LoginLastLocation", false, "", LLControlVariable::PERSIST_NO);
             gSavedSettings.declareBOOL("CmdLineSkipUpdater", true, "", LLControlVariable::PERSIST_NO);
+            gSavedSettings.declareS32("LoginMaxRetries", 3, "", LLControlVariable::PERSIST_NO);
 
             LLSD authenticator = LLSD::emptyMap();
             LLSD identifier = LLSD::emptyMap();
@@ -508,5 +526,49 @@ namespace tut
         ensure("TOS auth failure", logininstance->authFailure());
         logininstance->connect(test_uri, agentCredential);
         ensure_equals("Default for agree to tos", gLoginCreds["params"]["read_critical"].asBoolean(), false);
+    }
+
+    template<> template<>
+    void lllogininstance_object::test<3>()
+    {
+        set_test_name("Test LoginMaxRetries Clamping And HttpOptions Propagation");
+
+        const std::string test_uri = "testing-uri";
+
+        auto verify_retries = [&](S32 configured_retries, S32 expected_retries)
+        {
+            gSavedSettings.setS32("LoginMaxRetries", configured_retries);
+            logininstance->connect(test_uri, agentCredential);
+
+            const LLSD& http_params = gLoginCreds["http_params"];
+            ensure("http_params has retries", http_params.has("retries"));
+            ensure_equals("http_params retries matches expected",
+                          http_params["retries"].asInteger(), expected_retries);
+
+            LLCore::HttpOptions::ptr_t http_opts(new LLCore::HttpOptions());
+            if (http_params.has("retries"))
+            {
+                http_opts->setRetries(http_params["retries"].asInteger());
+            }
+            ensure_equals("LLCore::HttpOptions retries matches expected",
+                          http_opts->getRetries(), static_cast<unsigned int>(expected_retries));
+        };
+
+        // Default value (3)
+        logininstance->connect(test_uri, agentCredential);
+        ensure_equals("Default LoginMaxRetries is 3",
+                      gLoginCreds["http_params"]["retries"].asInteger(), 3);
+
+        // Valid values within [0, 5]
+        verify_retries(0, 0);
+        verify_retries(1, 1);
+        verify_retries(3, 3);
+        verify_retries(5, 5);
+
+        // Clamped below minimum (0) and above maximum (5)
+        verify_retries(-1, 0);
+        verify_retries(-100, 0);
+        verify_retries(6, 5);
+        verify_retries(100, 5);
     }
 }
