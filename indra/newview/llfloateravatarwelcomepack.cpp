@@ -46,7 +46,6 @@ LLFloaterAvatarWelcomePack::~LLFloaterAvatarWelcomePack()
     if (mAvatarPicker)
     {
         mAvatarPicker->navigateStop();
-        mAvatarPicker->clearCache();          //images are reloading each time already
         mAvatarPicker->unloadMediaSource();
     }
 
@@ -61,10 +60,6 @@ LLFloaterAvatarWelcomePack::~LLFloaterAvatarWelcomePack()
 bool LLFloaterAvatarWelcomePack::postBuild()
 {
     mAvatarPicker = findChild<LLMediaCtrl>("avatar_picker_contents");
-    if (mAvatarPicker)
-    {
-        mAvatarPicker->clearCache();
-    }
 
     return true;
 }
