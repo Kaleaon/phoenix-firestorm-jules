@@ -10149,6 +10149,22 @@ Please check your network and firewall setup.
   </notification>
 
   <notification
+   icon="alertmodal.tga"
+   name="VoiceDaemonCrash"
+   type="alertmodal">
+    <unique/>
+The voice service (SLVoice) stopped unexpectedly multiple times and could not be restarted.
+
+Voice communications have been disabled for now.
+Please check your audio device settings and re-enable voice in Preferences to try again.
+    <tag>voice</tag>
+    <tag>fail</tag>
+    <usetemplate
+     name="okbutton"
+     yestext="OK"/>
+  </notification>
+
+  <notification
    icon="notifytip.tga"
    name="AvatarRezLeftNotification"
    type="notifytip">

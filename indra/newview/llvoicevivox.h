@@ -47,6 +47,7 @@ class LLVivoxProtocolParser;
 # include "expat/expat.h"
 #endif
 #include "llvoiceclient.h"
+#include "llvoicevivoxrecovery.h"
 
 class LLAvatarName;
 class LLVivoxVoiceClientMuteListObserver;
@@ -671,8 +672,15 @@ private:
     /// Clean up objects created during a voice session.
     void cleanUp();
 
+    void snapshotActiveChannelForRecovery();
+    void restoreSavedChannelAfterRecovery();
+    void handleDaemonCrashGiveUp();
+
     bool mSessionTerminateRequested;
     bool mRelogRequested;
+    bool mDaemonDied;
+    bool mVADSignalsConnected;
+    LLVivoxRecoveryState mRecoveryState;
     // Number of times (in a row) "stateJoiningSession" case for spatial channel is reached in stateMachine().
     // The larger it is the greater is possibility there is a problem with connection to voice server.
     // Introduced while fixing EXT-4313.

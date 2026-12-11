@@ -286,6 +286,8 @@ LLVivoxVoiceClient::LLVivoxVoiceClient() :
     mHidden(true),
     mSessionTerminateRequested(false),
     mRelogRequested(false),
+    mDaemonDied(false),
+    mVADSignalsConnected(false),
     mTerminateDaemon(false),
     mSpatialJoiningNum(0),
 
@@ -743,6 +745,7 @@ typedef enum e_voice_control_coro_state
     VOICE_STATE_WAIT_FOR_CHANNEL,
     VOICE_STATE_DISCONNECT,
     VOICE_STATE_WAIT_FOR_EXIT,
+    VOICE_STATE_DAEMON_DIED,
 } EVoiceControlCoroState;
 
 void LLVivoxVoiceClient::voiceControlCoro()
@@ -784,9 +787,7 @@ void LLVivoxVoiceClient::voiceControlStateMachine(S32 &coro_state)
     mIsCoroutineActive = true;
     LLCoros::set_consuming(true);
 
-    U32 retry = 0;
-
-    coro_state = VOICE_STATE_TP_WAIT;
+    coro_state = mDaemonDied ? VOICE_STATE_DAEMON_DIED : VOICE_STATE_TP_WAIT;
 
     do
     {
@@ -820,6 +821,10 @@ void LLVivoxVoiceClient::voiceControlStateMachine(S32 &coro_state)
             {
                 coro_state = VOICE_STATE_PROVISION_ACCOUNT;
             }
+            else if (mDaemonDied)
+            {
+                coro_state = VOICE_STATE_DAEMON_DIED;
+            }
             else
             {
                 coro_state = VOICE_STATE_SESSION_RETRY;
@@ -830,6 +835,10 @@ void LLVivoxVoiceClient::voiceControlStateMachine(S32 &coro_state)
             if (provisionVoiceAccount())
             {
                 coro_state = VOICE_STATE_START_SESSION;
+            }
+            else if (mDaemonDied)
+            {
+                coro_state = VOICE_STATE_DAEMON_DIED;
             }
             else
             {
@@ -842,6 +851,10 @@ void LLVivoxVoiceClient::voiceControlStateMachine(S32 &coro_state)
             {
                 coro_state = VOICE_STATE_SESSION_ESTABLISHED;
             }
+            else if (mDaemonDied)
+            {
+                coro_state = VOICE_STATE_DAEMON_DIED;
+            }
             else
             {
                 coro_state = VOICE_STATE_SESSION_RETRY;
@@ -850,16 +863,23 @@ void LLVivoxVoiceClient::voiceControlStateMachine(S32 &coro_state)
 
         case VOICE_STATE_SESSION_RETRY:
             giveUp(); // cleans sockets and session
-            if (mRelogRequested)
+            if (mRelogRequested && mVoiceEnabled)
             {
-                // We failed to connect, give it a bit time before retrying.
-                retry++;
-                F32 full_delay = llmin(5.f * (F32)retry, 60.f);
+                F32 full_delay = 0.f;
+                if (!mRecoveryState.recordCrashAndCheckCanRetry(LLTimer::getTotalSeconds(), full_delay))
+                {
+                    handleDaemonCrashGiveUp();
+                    coro_state = VOICE_STATE_DONE;
+                    break;
+                }
+
                 F32 current_delay = 0.f;
-                LL_INFOS("Voice") << "Voice failed to establish session after " << retry
-                                  << " tries. Will attempt to reconnect in " << full_delay
+                LL_INFOS("Voice") << "Voice failed to establish session (attempt "
+                                  << mRecoveryState.getRetryCount() << "/"
+                                  << LLVivoxRecoveryState::MAX_DAEMON_RELAUNCH_RETRIES
+                                  << "). Will attempt to reconnect in " << full_delay
                                   << " seconds" << LL_ENDL;
-                while (current_delay < full_delay && !sShuttingDown)
+                while (current_delay < full_delay && !sShuttingDown && mVoiceEnabled)
                 {
                     // Assuming that a second has passed is not accurate,
                     // but we don't need accurancy here, just to make sure
@@ -867,11 +887,86 @@ void LLVivoxVoiceClient::voiceControlStateMachine(S32 &coro_state)
                     current_delay++;
                     llcoro::suspendUntilTimeout(1.f);
                 }
-                coro_state = VOICE_STATE_WAIT_FOR_EXIT;
+                coro_state = mVoiceEnabled ? VOICE_STATE_WAIT_FOR_EXIT : VOICE_STATE_DONE;
             }
             else
             {
                 coro_state = VOICE_STATE_DONE;
+            }
+            break;
+
+        case VOICE_STATE_DAEMON_DIED:
+            {
+                if (sShuttingDown || !mVoiceEnabled)
+                {
+                    mDaemonDied = false;
+                    mRelogRequested = false;
+                    mRecoveryState.clearSavedChannel();
+                    giveUp();
+                    coro_state = VOICE_STATE_DONE;
+                    break;
+                }
+
+                // Ensure any stale socket or zombie gateway process is torn down before relaunching.
+                closeSocket();
+                killGateway();
+                cleanUp();
+
+                F32 gateway_wait = 0.f;
+                while (isGatewayRunning() && gateway_wait < 5.f && !sShuttingDown)
+                {
+                    LL_INFOS("Voice") << "waiting for crashed SLVoice process to exit" << LL_ENDL;
+                    llcoro::suspendUntilTimeout(0.5f);
+                    gateway_wait += 0.5f;
+                }
+
+                if (sShuttingDown || !mVoiceEnabled)
+                {
+                    mDaemonDied = false;
+                    mRelogRequested = false;
+                    mRecoveryState.clearSavedChannel();
+                    coro_state = VOICE_STATE_DONE;
+                    break;
+                }
+
+                F32 backoff_delay = 0.f;
+                if (!mRecoveryState.recordCrashAndCheckCanRetry(LLTimer::getTotalSeconds(), backoff_delay))
+                {
+                    handleDaemonCrashGiveUp();
+                    coro_state = VOICE_STATE_DONE;
+                    break;
+                }
+
+                LL_WARNS("Voice") << "SLVoice daemon died; scheduling relaunch attempt "
+                                  << mRecoveryState.getRetryCount() << "/"
+                                  << LLVivoxRecoveryState::MAX_DAEMON_RELAUNCH_RETRIES
+                                  << " in " << backoff_delay << " seconds." << LL_ENDL;
+
+                F32 elapsed_delay = 0.f;
+                while (elapsed_delay < backoff_delay && !sShuttingDown && mVoiceEnabled)
+                {
+                    llcoro::suspendUntilTimeout(1.f);
+                    elapsed_delay += 1.f;
+                }
+
+                while (gAgent.getTeleportState() != LLAgent::TELEPORT_NONE && !sShuttingDown && mVoiceEnabled)
+                {
+                    LL_DEBUGS("Voice") << "Deferring daemon relaunch while teleporting" << LL_ENDL;
+                    llcoro::suspendUntilTimeout(1.0);
+                }
+
+                if (sShuttingDown || !mVoiceEnabled)
+                {
+                    mDaemonDied = false;
+                    mRelogRequested = false;
+                    mRecoveryState.clearSavedChannel();
+                    coro_state = VOICE_STATE_DONE;
+                    break;
+                }
+
+                mDaemonDied = false;
+                mVivoxPump.discard();
+                coro_state = VOICE_STATE_START_DAEMON;
             }
             break;
 
@@ -886,30 +981,37 @@ void LLVivoxVoiceClient::voiceControlStateMachine(S32 &coro_state)
                 unsigned int vad_sensitivity = gSavedSettings.getU32("VivoxVadSensitivity");
                 setupVADParams(vad_auto, vad_hangover, vad_noise_floor, vad_sensitivity);
 
-                // watch for changes to the VAD settings via Debug Settings UI and act on them accordingly
-                gSavedSettings.getControl("VivoxVadAuto")->getSignal()->connect(boost::bind(&LLVivoxVoiceClient::onVADSettingsChange, this));
-                gSavedSettings.getControl("VivoxVadHangover")->getSignal()->connect(boost::bind(&LLVivoxVoiceClient::onVADSettingsChange, this));
-                gSavedSettings.getControl("VivoxVadNoiseFloor")->getSignal()->connect(boost::bind(&LLVivoxVoiceClient::onVADSettingsChange, this));
-                gSavedSettings.getControl("VivoxVadSensitivity")->getSignal()->connect(boost::bind(&LLVivoxVoiceClient::onVADSettingsChange, this));
+                if (!mVADSignalsConnected)
+                {
+                    // watch for changes to the VAD settings via Debug Settings UI and act on them accordingly
+                    gSavedSettings.getControl("VivoxVadAuto")->getSignal()->connect(boost::bind(&LLVivoxVoiceClient::onVADSettingsChange, this));
+                    gSavedSettings.getControl("VivoxVadHangover")->getSignal()->connect(boost::bind(&LLVivoxVoiceClient::onVADSettingsChange, this));
+                    gSavedSettings.getControl("VivoxVadNoiseFloor")->getSignal()->connect(boost::bind(&LLVivoxVoiceClient::onVADSettingsChange, this));
+                    gSavedSettings.getControl("VivoxVadSensitivity")->getSignal()->connect(boost::bind(&LLVivoxVoiceClient::onVADSettingsChange, this));
+                    mVADSignalsConnected = true;
+                }
 
-                if (mTuningMode)
+                if (mTuningMode && !mDaemonDied)
                 {
                     performMicTuning();
                 }
 
-                coro_state = VOICE_STATE_WAIT_FOR_CHANNEL;
+                coro_state = mDaemonDied ? VOICE_STATE_DAEMON_DIED : VOICE_STATE_WAIT_FOR_CHANNEL;
             }
             break;
 
         case VOICE_STATE_WAIT_FOR_CHANNEL:
             waitForChannel(); // todo: split into more states like login/fonts
-            coro_state = VOICE_STATE_DISCONNECT;
+            coro_state = mDaemonDied ? VOICE_STATE_DAEMON_DIED : VOICE_STATE_DISCONNECT;
             break;
 
         case VOICE_STATE_DISCONNECT:
             LL_DEBUGS("Voice") << "lost channel RelogRequested=" << mRelogRequested << LL_ENDL;
             endAndDisconnectSession();
-            retry = 0; // Connected without issues
+            if (mRecoveryState.checkAndResetIfStable(LLTimer::getTotalSeconds()) || !mRelogRequested)
+            {
+                mRecoveryState.resetRetries();
+            }
             coro_state = VOICE_STATE_WAIT_FOR_EXIT;
             break;
 
@@ -958,17 +1060,17 @@ bool LLVivoxVoiceClient::endAndDisconnectSession()
 
 bool LLVivoxVoiceClient::callbackEndDaemon(const LLSD& data)
 {
+    sGatewayPump.stopListening("VivoxDaemonPump");
     if (!sShuttingDown && mVoiceEnabled)
     {
         LL_WARNS("Voice") << "SLVoice terminated " << ll_stream_notation_sd(data) << LL_ENDL;
-        terminateAudioSession(false);
+        daemonDied();
+    }
+    else if (!sShuttingDown)
+    {
         closeSocket();
         cleanUp();
-        LLVoiceClient::getInstance()->setUserPTTState(false);
-        gAgent.setVoiceConnected(false);
-        mRelogRequested = true;
     }
-    sGatewayPump.stopListening("VivoxDaemonPump");
     return false;
 }
 
@@ -1175,12 +1277,24 @@ bool LLVivoxVoiceClient::startAndLaunchDaemon()
     //---------------------------------------------------------------------
     llcoro::suspendUntilTimeout(UPDATE_THROTTLE_SECONDS);
 
+    if (sShuttingDown || mDaemonDied)
+    {
+        return false;
+    }
+
     LL_DEBUGS("Voice") << "Connecting to vivox daemon:" << mDaemonHost << LL_ENDL;
 
     int retryCount(0);
     LLVoiceVivoxStats::getInstance()->reset();
-    while (!sConnected && !sShuttingDown && retryCount++ <= DAEMON_CONNECT_RETRY_MAX)
+    while (!sConnected && !sShuttingDown && !mDaemonDied && retryCount++ <= DAEMON_CONNECT_RETRY_MAX)
     {
+#ifndef VIVOXDAEMON_REMOTEHOST
+        if (!isGatewayRunning())
+        {
+            LL_WARNS("Voice") << "SLVoice process exited before IPC socket connected." << LL_ENDL;
+            break;
+        }
+#endif
         LLVoiceVivoxStats::getInstance()->connectionAttemptStart();
         LL_DEBUGS("Voice") << "Attempting to connect to vivox daemon: " << mDaemonHost << LL_ENDL;
         closeSocket();
@@ -1198,19 +1312,19 @@ bool LLVivoxVoiceClient::startAndLaunchDaemon()
     }
 
     //---------------------------------------------------------------------
-    if (sShuttingDown && !sConnected)
+    if (sShuttingDown || !sConnected || mDaemonDied)
     {
         return false;
     }
 
     llcoro::suspendUntilTimeout(UPDATE_THROTTLE_SECONDS);
 
-    while (!sPump && !sShuttingDown)
+    while (!sPump && !sShuttingDown && !mDaemonDied)
     {   // Can't use the pump until we have it available.
         llcoro::suspend();
     }
 
-    if (sShuttingDown)
+    if (sShuttingDown || mDaemonDied)
     {
         return false;
     }
@@ -1233,6 +1347,11 @@ bool LLVivoxVoiceClient::startAndLaunchDaemon()
     //---------------------------------------------------------------------
     llcoro::suspendUntilTimeout(UPDATE_THROTTLE_SECONDS);
 
+    if (sShuttingDown || mDaemonDied)
+    {
+        return false;
+    }
+
     // Initial devices query
     getCaptureDevicesSendMessage();
     getRenderDevicesSendMessage();
@@ -1246,14 +1365,14 @@ bool LLVivoxVoiceClient::provisionVoiceAccount()
 {
     LL_INFOS("Voice") << "Provisioning voice account." << LL_ENDL;
 
-    while ((!gAgent.getRegion() || !gAgent.getRegion()->capabilitiesReceived()) && !sShuttingDown)
+    while ((!gAgent.getRegion() || !gAgent.getRegion()->capabilitiesReceived()) && !sShuttingDown && !mDaemonDied)
     {
         LL_DEBUGS("Voice") << "no capabilities for voice provisioning; waiting " << LL_ENDL;
         // *TODO* Pump a message for wake up.
         llcoro::suspend();
     }
 
-    if (sShuttingDown)
+    if (sShuttingDown || mDaemonDied)
     {
         return false;
     }
@@ -1278,7 +1397,7 @@ bool LLVivoxVoiceClient::provisionVoiceAccount()
         body["voice_server_type"] = "vivox";
         result = httpAdapter->postAndSuspend(httpRequest, url, body, httpOpts);
 
-        if (sShuttingDown)
+        if (sShuttingDown || mDaemonDied)
         {
             return false;
         }
@@ -1292,7 +1411,7 @@ bool LLVivoxVoiceClient::provisionVoiceAccount()
             LL_WARNS("Voice") << "Provision CAP 404.  Retrying in " << timeout << " seconds. Retries: " << (S32)retryCount << LL_ENDL;
             llcoro::suspendUntilTimeout(timeout);
 
-            if (sShuttingDown)
+            if (sShuttingDown || mDaemonDied)
             {
                 return false;
             }
@@ -1307,9 +1426,9 @@ bool LLVivoxVoiceClient::provisionVoiceAccount()
         {
             provisioned = true;
         }
-    } while (!provisioned && ++retryCount <= PROVISION_RETRY_MAX && !sShuttingDown);
+    } while (!provisioned && ++retryCount <= PROVISION_RETRY_MAX && !sShuttingDown && !mDaemonDied);
 
-    if (sShuttingDown && !provisioned)
+    if ((sShuttingDown || mDaemonDied) && !provisioned)
     {
         return false;
     }
@@ -1357,7 +1476,7 @@ bool LLVivoxVoiceClient::establishVoiceConnection()
         return false;
     }
 
-    if (sShuttingDown)
+    if (sShuttingDown || mDaemonDied)
     {
         return false;
     }
@@ -1372,8 +1491,18 @@ bool LLVivoxVoiceClient::establishVoiceConnection()
     connectorCreate();
     do
     {
+        if (mDaemonDied)
+        {
+            return false;
+        }
+
         result = llcoro::suspendUntilEventOn(mVivoxPump);
         LL_DEBUGS("Voice") << "event=" << ll_stream_notation_sd(result) << LL_ENDL;
+
+        if (sShuttingDown || mDaemonDied || result.has("daemon_died"))
+        {
+            return false;
+        }
 
         if (result.has("connector"))
         {
@@ -1381,12 +1510,17 @@ bool LLVivoxVoiceClient::establishVoiceConnection()
             LLVoiceVivoxStats::getInstance()->establishAttemptEnd(connected);
             if (!connected)
             {
-                if (result.has("retry") && ++retries <= CONNECT_RETRY_MAX && !sShuttingDown)
+                if (result.has("retry") && ++retries <= CONNECT_RETRY_MAX && !sShuttingDown && !mDaemonDied)
                 {
                     F32 timeout = (F32)LLSD::Real(result["retry"]);
                     timeout *= retries;
                     LL_INFOS("Voice") << "Retry connection to voice service in " << timeout << " seconds" << LL_ENDL;
                     llcoro::suspendUntilTimeout(timeout);
+
+                    if (sShuttingDown || mDaemonDied)
+                    {
+                        return false;
+                    }
 
                     if (mVoiceEnabled) // user may have switched it off
                     {
@@ -1409,9 +1543,9 @@ bool LLVivoxVoiceClient::establishVoiceConnection()
         LL_DEBUGS("Voice") << (connected ? "" : "not ") << "connected, "
                            << (giving_up ? "" : "not ") << "giving up"
                            << LL_ENDL;
-    } while (!connected && !giving_up && !sShuttingDown);
+    } while (!connected && !giving_up && !sShuttingDown && !mDaemonDied);
 
-    if (giving_up)
+    if (giving_up && !mDaemonDied)
     {
         LLSD args;
         args["HOSTID"] = LLURI(mVoiceAccountServerURI).authority();
@@ -1431,12 +1565,15 @@ bool LLVivoxVoiceClient::breakVoiceConnection(bool corowait)
 
     if (corowait)
     {
-        LLSD timeoutResult(LLSDMap("connector", "timeout"));
+        if (!mShutdownComplete && sConnected && !mDaemonDied)
+        {
+            LLSD timeoutResult(LLSDMap("connector", "timeout"));
 
-        LLSD result = llcoro::suspendUntilEventOnWithTimeout(mVivoxPump, LOGOUT_ATTEMPT_TIMEOUT, timeoutResult);
-        LL_DEBUGS("Voice") << "event=" << ll_stream_notation_sd(result) << LL_ENDL;
+            LLSD result = llcoro::suspendUntilEventOnWithTimeout(mVivoxPump, LOGOUT_ATTEMPT_TIMEOUT, timeoutResult);
+            LL_DEBUGS("Voice") << "event=" << ll_stream_notation_sd(result) << LL_ENDL;
 
-        retval = result.has("connector");
+            retval = result.has("connector");
+        }
     }
     else
     {
@@ -1491,8 +1628,9 @@ bool LLVivoxVoiceClient::loginToVivox()
 
         LLSD result = llcoro::suspendUntilEventOnWithTimeout(mVivoxPump, LOGIN_ATTEMPT_TIMEOUT, timeoutResult);
 
-        if (sShuttingDown)
+        if (sShuttingDown || mDaemonDied || result.has("daemon_died"))
         {
+            mIsLoggingIn = false;
             return false;
         }
 
@@ -1556,15 +1694,17 @@ bool LLVivoxVoiceClient::loginToVivox()
             }
         }
 
-    } while ((!response_ok || !account_login) && !sShuttingDown);
+    } while ((!response_ok || !account_login) && !sShuttingDown && !mDaemonDied);
 
-    if (sShuttingDown)
+    if (sShuttingDown || mDaemonDied)
     {
+        mIsLoggingIn = false;
         return false;
     }
 
     mRelogRequested = false;
     mIsLoggedIn = true;
+    mRecoveryState.onConnectionEstablished(LLTimer::getTotalSeconds());
     notifyStatusObservers(LLVoiceClientStatusObserver::STATUS_LOGGED_IN);
 
     // Set up the mute list observer if it hasn't been set up already.
@@ -1574,8 +1714,9 @@ bool LLVivoxVoiceClient::loginToVivox()
         sMuteListListener_listening = true;
     }
 
-    // Set the initial state of mic mute, local speaker volume, etc.
+    // Set the initial state of mic mute, local speaker volume, and capture/render devices.
     sendLocalAudioUpdates();
+    sendCaptureAndRenderDevices();
     mIsLoggingIn = false;
 
     return true;
@@ -1591,7 +1732,7 @@ void LLVivoxVoiceClient::logoutOfVivox(bool wait)
 
         logoutSendMessage();
 
-        if (wait)
+        if (wait && sConnected && !mDaemonDied)
         {
             LLSD timeoutResult(LLSDMap("logout", "timeout"));
             LLSD result;
@@ -1605,7 +1746,7 @@ void LLVivoxVoiceClient::logoutOfVivox(bool wait)
 
                 result = llcoro::suspendUntilEventOnWithTimeout(mVivoxPump, LOGOUT_ATTEMPT_TIMEOUT, timeoutResult);
 
-                if (sShuttingDown)
+                if (sShuttingDown || mDaemonDied || result.has("daemon_died"))
                 {
                     break;
                 }
@@ -1636,6 +1777,12 @@ bool LLVivoxVoiceClient::retrieveVoiceFonts()
     do
     {
         result = llcoro::suspendUntilEventOn(mVivoxPump);
+
+        if (sShuttingDown || mDaemonDied || result.has("daemon_died"))
+        {
+            mIsWaitingForFonts = false;
+            return false;
+        }
 
         LL_DEBUGS("Voice") << "event=" << ll_stream_notation_sd(result) << LL_ENDL;
         if (result.has("voice_fonts"))
@@ -1769,8 +1916,9 @@ bool LLVivoxVoiceClient::addAndJoinSession(const sessionStatePtr_t &nextSession)
 
     llcoro::suspend();
 
-    if (sShuttingDown)
+    if (sShuttingDown || mDaemonDied)
     {
+        mIsJoiningSession = false;
         return false;
     }
 
@@ -1837,8 +1985,9 @@ bool LLVivoxVoiceClient::addAndJoinSession(const sessionStatePtr_t &nextSession)
     {
         result = llcoro::suspendUntilEventOnWithTimeout(mVivoxPump, SESSION_JOIN_TIMEOUT, timeoutResult);
 
-        if (sShuttingDown)
+        if (sShuttingDown || mDaemonDied || result.has("daemon_died"))
         {
+            mIsJoiningSession = false;
             return false;
         }
 
@@ -2051,9 +2200,10 @@ bool LLVivoxVoiceClient::waitForChannel()
 
     do
     {
-        if (sShuttingDown)
+        if (sShuttingDown || mDaemonDied)
         {
-            // terminate() forcefully disconects voice, no need for cleanup
+            // terminate() forcefully disconnects voice, or daemonDied() will trigger relaunch
+            mIsProcessingChannels = false;
             return false;
         }
 
@@ -2093,6 +2243,7 @@ bool LLVivoxVoiceClient::waitForChannel()
             break;
 
         case VOICE_CHANNEL_STATE_START_CHANNEL_PROCESSING:
+            restoreSavedChannelAfterRecovery();
             llcoro::suspend();
             state = VOICE_CHANNEL_STATE_PROCESS_CHANNEL;
             break;
@@ -2175,7 +2326,7 @@ bool LLVivoxVoiceClient::waitForChannel()
             break;
 
         case VOICE_CHANNEL_STATE_NEXT_CHANNEL_DELAY:
-            if (!mNextAudioSession)
+            if (!mNextAudioSession && !mDaemonDied)
             {
                 llcoro::suspendUntilTimeout(1.0);
             }
@@ -2282,14 +2433,17 @@ bool LLVivoxVoiceClient::runSession(const sessionStatePtr_t &session)
     while (!sShuttingDown
            && mVoiceEnabled
            && isGatewayRunning()
+           && sConnected
+           && !mDaemonDied
            && !mSessionTerminateRequested
            && !mTuningMode
            && mProcessChannels)
     {
         sendCaptureAndRenderDevices(); // suspends
 
-        if (sShuttingDown)
+        if (sShuttingDown || mDaemonDied)
         {
+            mIsInChannel = false;
             return false;
         }
 
@@ -2350,8 +2504,9 @@ bool LLVivoxVoiceClient::runSession(const sessionStatePtr_t &session)
         mIsInitialized = true;
         LLSD result = llcoro::suspendUntilEventOnWithTimeout(mVivoxPump, UPDATE_THROTTLE_SECONDS, timeoutEvent);
 
-        if (sShuttingDown)
+        if (sShuttingDown || mDaemonDied || result.has("daemon_died"))
         {
+            mIsInChannel = false;
             return false;
         }
 
@@ -2397,8 +2552,9 @@ bool LLVivoxVoiceClient::runSession(const sessionStatePtr_t &session)
         }
     }
 
-    if (sShuttingDown)
+    if (sShuttingDown || mDaemonDied)
     {
+        mIsInChannel = false;
         return false;
     }
 
@@ -2438,6 +2594,14 @@ void LLVivoxVoiceClient::recordingAndPlaybackMode()
         {
             command = llcoro::suspendUntilEventOn(mVivoxPump);
             LL_DEBUGS("Voice") << "event=" << ll_stream_notation_sd(command) << LL_ENDL;
+            if (sShuttingDown || mDaemonDied || command.has("daemon_died"))
+            {
+                mCaptureBufferMode = false;
+                mCaptureBufferRecording = false;
+                mCaptureBufferRecorded = false;
+                mCaptureBufferPlaying = false;
+                return;
+            }
         } while (!command.has("recplay"));
 
         if (command["recplay"].asString() == "quit")
@@ -2538,7 +2702,7 @@ bool LLVivoxVoiceClient::performMicTuning()
     LL_INFOS("Voice") << "Entering voice tuning mode." << LL_ENDL;
     mIsInTuningMode = true;
 
-    while (mTuningMode && !sShuttingDown)
+    while (mTuningMode && !sShuttingDown && !mDaemonDied)
     {
         llcoro::suspendUntilTimeout(UPDATE_THROTTLE_SECONDS);
     }
@@ -3092,12 +3256,135 @@ void LLVivoxVoiceClient::refreshDeviceLists(bool clearCurrentList)
     getRenderDevicesSendMessage();
 }
 
+void LLVivoxVoiceClient::snapshotActiveChannelForRecovery()
+{
+    sessionStatePtr_t active_session = mAudioSession ? mAudioSession : mNextAudioSession;
+    if (active_session && !active_session->mSIPURI.empty())
+    {
+        LL_INFOS("Voice") << "Snapshotting active voice channel for recovery: uri="
+                          << active_session->mSIPURI
+                          << " spatial=" << active_session->mIsSpatial
+                          << " p2p=" << active_session->mIsP2P << LL_ENDL;
+        mRecoveryState.saveChannel(
+            active_session->mSIPURI,
+            active_session->mHash,
+            active_session->mIsSpatial,
+            active_session->mIsP2P,
+            active_session->mReconnect);
+    }
+}
+
+void LLVivoxVoiceClient::restoreSavedChannelAfterRecovery()
+{
+    if (!mRecoveryState.hasSavedChannel())
+    {
+        return;
+    }
+
+    if (mRecoveryState.hasSavedNonSpatialChannel() && !mNextAudioSession)
+    {
+        const LLVivoxRecoveryState::SavedChannelState& saved = mRecoveryState.getSavedChannel();
+        LL_INFOS("Voice") << "Restoring non-spatial voice channel after daemon relaunch: uri="
+                          << saved.mSIPURI << " p2p=" << saved.mIsP2P << LL_ENDL;
+        switchChannel(saved.mSIPURI, false, !saved.mReconnect, saved.mIsP2P, saved.mHash);
+    }
+
+    // Spatial channels are re-joined via requestParcelVoiceInfo() with fresh parcel credentials.
+    mRecoveryState.clearSavedChannel();
+}
+
+void LLVivoxVoiceClient::handleDaemonCrashGiveUp()
+{
+    LL_WARNS("Voice") << "SLVoice daemon exceeded maximum relaunch retries ("
+                      << LLVivoxRecoveryState::MAX_DAEMON_RELAUNCH_RETRIES
+                      << "); disabling voice recovery and notifying user." << LL_ENDL;
+    mDaemonDied = false;
+    mRelogRequested = false;
+    mRecoveryState.clearSavedChannel();
+    giveUp();
+
+    if (LLVoiceClient::instanceExists())
+    {
+        LLVoiceClient::getInstance()->setUserPTTState(false);
+    }
+    gAgent.setVoiceConnected(false);
+
+    notifyStatusObservers(LLVoiceClientStatusObserver::STATUS_LEFT_CHANNEL);
+    notifyStatusObservers(LLVoiceClientStatusObserver::STATUS_VOICE_DISABLED);
+    LLNotificationsUtil::add("VoiceDaemonCrash");
+}
+
 void LLVivoxVoiceClient::daemonDied()
 {
-    // The daemon died, so the connection is gone.  Reset everything and start over.
-    LL_WARNS("Voice") << "Connection to vivox daemon lost.  Resetting state."<< LL_ENDL;
+    if (sShuttingDown)
+    {
+        closeSocket();
+        return;
+    }
 
-    //TODO: Try to relaunch the daemon
+    if (mDaemonDied)
+    {
+        // Already handling this daemon crash; avoid duplicate cleanup/snapshot overwrites.
+        return;
+    }
+
+    // The daemon died, so the connection is gone. Reset IPC state and trigger recovery.
+    LL_WARNS("Voice") << "Connection to vivox daemon lost.  Resetting state." << LL_ENDL;
+
+    if (!mVoiceEnabled)
+    {
+        closeSocket();
+        mIsLoggedIn = false;
+        mIsLoggingIn = false;
+        mIsJoiningSession = false;
+        mIsInChannel = false;
+        mIsWaitingForFonts = false;
+        mIsProcessingChannels = false;
+        mRecoveryState.clearSavedChannel();
+        cleanUp();
+        return;
+    }
+
+    snapshotActiveChannelForRecovery();
+
+    closeSocket();
+    clearCaptureDevices();
+    clearRenderDevices();
+
+    mIsLoggedIn = false;
+    mIsLoggingIn = false;
+    mIsJoiningSession = false;
+    mIsInChannel = false;
+    mIsWaitingForFonts = false;
+    mIsProcessingChannels = false;
+    mSessionTerminateRequested = false;
+
+    // Force fresh credential provisioning and parcel channel lookup after relaunch.
+    mAccountPassword.clear();
+    mVoiceAccountServerURI.clear();
+    mCurrentParcelLocalID = -1;
+    mCurrentRegionName.clear();
+
+    if (LLVoiceClient::instanceExists())
+    {
+        LLVoiceClient::getInstance()->setUserPTTState(false);
+    }
+    gAgent.setVoiceConnected(false);
+
+    cleanUp();
+
+    mDaemonDied = true;
+    mRelogRequested = true;
+
+    // Wake any coroutine currently suspended on mVivoxPump so it transitions immediately.
+    LLSD vivoxevent(LLSDMap("daemon_died", LLSD::Boolean(true)));
+    mVivoxPump.post(vivoxevent);
+
+    if (!mIsCoroutineActive && !mRecoveryState.hasExceededMaxRetries())
+    {
+        LLCoros::instance().launch("LLVivoxVoiceClient::voiceControlCoro",
+            boost::bind(&LLVivoxVoiceClient::voiceControlCoro, LLVivoxVoiceClient::getInstance()));
+    }
 }
 
 void LLVivoxVoiceClient::giveUp()
@@ -5051,6 +5338,7 @@ bool LLVivoxVoiceClient::switchChannel(
             // Leave any channel we may be in
             LL_DEBUGS("Voice") << "leaving channel" << LL_ENDL;
 
+            mRecoveryState.clearSavedChannel();
             sessionStatePtr_t oldSession = mNextAudioSession;
             mNextAudioSession.reset();
 
@@ -5245,6 +5533,7 @@ void LLVivoxVoiceClient::leaveNonSpatialChannel()
     LL_DEBUGS("Voice") << "Request to leave spacial channel." << LL_ENDL;
 
     // Make sure we don't rejoin the current session.
+    mRecoveryState.clearSavedChannel();
     sessionStatePtr_t oldNextSession(mNextAudioSession);
     mNextAudioSession.reset();
 
@@ -5600,6 +5889,7 @@ bool LLVivoxVoiceClient::channelFromRegion(LLViewerRegion *region, std::string &
 
 void LLVivoxVoiceClient::leaveChannel(void)
 {
+    mRecoveryState.clearSavedChannel();
     if (mIsInChannel)
     {
         LL_DEBUGS("Voice") << "leaving channel for teleport/logout" << LL_ENDL;
@@ -5635,6 +5925,8 @@ void LLVivoxVoiceClient::setVoiceEnabled(bool enabled)
         if (enabled)
         {
             LL_DEBUGS("Voice") << "enabling" << LL_ENDL;
+            mDaemonDied = false;
+            mRecoveryState.resetRetries();
             LLVoiceChannel::getCurrentVoiceChannel()->activate();
             status = LLVoiceClientStatusObserver::STATUS_VOICE_ENABLED;
 
@@ -5651,6 +5943,10 @@ void LLVivoxVoiceClient::setVoiceEnabled(bool enabled)
         else
         {
             // Turning voice off looses your current channel -- this makes sure the UI isn't out of sync when you re-enable it.
+            mDaemonDied = false;
+            mRelogRequested = false;
+            mRecoveryState.resetRetries();
+            mRecoveryState.clearSavedChannel();
             LLVoiceChannel::getCurrentVoiceChannel()->deactivate();
             gAgent.setVoiceConnected(false);
             status = LLVoiceClientStatusObserver::STATUS_VOICE_DISABLED;
@@ -7376,6 +7672,15 @@ LLIOPipe::EStatus LLVivoxProtocolParser::process_impl(
         mInput = mInput.substr(start);
 
     LL_DEBUGS("VivoxProtocolParser") << "at end, mInput is: " << mInput << LL_ENDL;
+
+    if (eos && LLVivoxVoiceClient::sConnected && !LLVivoxVoiceClient::sShuttingDown)
+    {
+        LL_WARNS("Voice") << "Vivox daemon IPC socket reached EOF unexpectedly." << LL_ENDL;
+        if (LLVivoxVoiceClient::instanceExists())
+        {
+            LLVivoxVoiceClient::getInstance()->daemonDied();
+        }
+    }
 
     if(!LLVivoxVoiceClient::sConnected)
     {
